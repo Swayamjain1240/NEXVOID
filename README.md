@@ -148,6 +148,8 @@ The ablation study evaluated retrieval configurations to isolate the reranking s
 
 These measurements describe the tested single-node workloads, not a guarantee of performance under arbitrary production traffic.
 
+Under a live ingest the same tail is bracketed rather than guessed at: [`results/soak-interleaved.md`](results/soak-interleaved.md) runs three arms — a control that writes into a tenant nobody reads, a writer appending into the served tenant, and a pre-grown 48-document view held still — **three times each, ten minutes each, in a rotated order**. Medians are 22.93 / 24.80 / 33.12 ms p95, so the larger view is measurable (the writer's whole range sits 1.05 ms below the pre-grown arm's) while writing beside the service is not separable from the host's own movement, and the split is reported as dropped rather than restated. The check that watches for an ingest runs on one background thread per tenant, so no request pays for it.
+
 ### Security Evaluation
 
 | Security test | Result |
@@ -163,10 +165,10 @@ These are observed results from the tested security cases, not proof of universa
 
 | Engineering check | Result |
 |---|---:|
-| Automated tests | 159 |
+| Automated tests | 201 |
 | Architecture rules enforced | 12 |
 | Architecture decision records | 13 |
-| Frozen evaluation question sets | 5 |
+| Frozen evaluation question sets | 7 |
 | Determinism probe | 0 differences |
 | Dated temporal questions | 12 |
 

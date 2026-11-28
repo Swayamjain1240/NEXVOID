@@ -29,29 +29,38 @@ class BM25Index:
         for term, postings in self._postings.items():
             self.idf[term] = math.log((n_docs + 1) / (len(postings) + 0.5))
 
-    def append(self, chunk_texts: list[str]) -> None:
-        """Extend the index with new chunks, keeping every posting already built (M26).
+    @classmethod
+    def grown(cls, previous: BM25Index, chunk_texts: list[str]) -> BM25Index:
+        """A new index holding `previous` plus new chunks, keeping every posting built (M26, M32).
 
         The sweep over `idf` is O(vocabulary), not O(chunks): idf is a function of document
         frequency and corpus size, both of which just moved, so every term's weight shifts a
         little and has to be recomputed. That is cheap next to re-tokenising the corpus, and
         it is the reason an ingest no longer costs the same as a cold start.
+
+        M32 copies instead of appending, because M31's checker thread did this while requests
+        were reading: `idf.clear()` then `update()` had a window in which `self.idf[term]`
+        raised KeyError, and `_doc_len` grew under a scoring loop that used it as an index.
+        The copy goes to the containers an append would touch - the doc lengths, the postings
+        dict, and only the posting lists of the terms the new chunks use. The new idf dict is
+        handed to the new view's embedder and rankers; `previous` keeps its own.
         """
-        start = len(self._doc_len)
         token_docs = [tokenize(text) for text in chunk_texts]
-        self._doc_len.extend(len(tokens) for tokens in token_docs)
-        self._avgdl = sum(self._doc_len) / len(self._doc_len) if self._doc_len else 0.0
+        grown = cls.__new__(cls)
+        grown._settings = previous._settings
+        start = len(previous._doc_len)
+        grown._doc_len = previous._doc_len + [len(tokens) for tokens in token_docs]
+        grown._avgdl = sum(grown._doc_len) / len(grown._doc_len) if grown._doc_len else 0.0
+        postings = dict(previous._postings)
         for offset, tokens in enumerate(token_docs):
             for term, tf in _term_counts(tokens).items():
-                self._postings.setdefault(term, []).append((start + offset, tf))
-        n_docs = len(self._doc_len)
-        # in place: the embedder and the rankers hold this dict, and a replacement would
-        # leave them scoring with the idf of the previous corpus
-        self.idf.clear()
-        self.idf.update(
-            (term, math.log((n_docs + 1) / (len(postings) + 0.5)))
-            for term, postings in self._postings.items()
-        )
+                postings[term] = postings.get(term, []) + [(start + offset, tf)]
+        grown._postings = postings
+        n_docs = len(grown._doc_len)
+        grown.idf = {
+            term: math.log((n_docs + 1) / (len(rows) + 0.5)) for term, rows in postings.items()
+        }
+        return grown
 
     def search(
         self, query_terms: list[str], *, k: int, allowed: frozenset[int] | None = None

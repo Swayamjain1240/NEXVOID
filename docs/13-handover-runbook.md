@@ -55,6 +55,7 @@ repository is not reproducible, this receipt is the answer.
 | the view-size arm: the same 48 documents held still (p95 24.67 ms); the three arms bracket the tail and do not divide it, see the report | `results/soak-pregrown.md`, `results/soak.md` |
 | the reload path measured directly and then moved off the request path (M29 counters: 600 calls, 1,793 ms after M30's corpus version and 3,031 ms before; M31: on its own thread per tenant, 0.0 ms per request; also on `/v1/metrics`) | `results/soak-writer.md`, `results/soak-interleaved.md` |
 | the three soak arms repeated and rotated, nine runs of ten minutes (control 22.93, writer 24.80, pre-grown 33.12 ms median; the split is dropped, the view-size term alone is separated) | `results/soak-interleaved.md` |
+| copy-on-write growth: the checker builds a new view and the index swaps it, so a reader never iterates a list being extended (2.36 ms median per extend at 34->64 chunks; ten-minute writer soak, 0 shed, 0 failures, 29 extents on the thread) | `results/soak-writer-cow.md`, `src/atlas/retrieval/grow.py` |
 | answer selection: topic-list answers 8 → 0, top-1 from the right document 20/24 · 12/12 · 11/12 | `results/answer_selection.md` |
 | fusion depth: offline hybrid 0.88 → 0.92 (NFR-04 met), and the FR-11 counterfactual | `results/fusion.md` |
 | phrase-level novelty on a fresh v4 set: refused, it also refuses answerable questions | `results/phrase.md` |

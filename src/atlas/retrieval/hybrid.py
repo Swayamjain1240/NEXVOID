@@ -17,7 +17,7 @@ from ..config import SETTINGS, Settings
 from ..interfaces import InputError, Passage
 from ..store import Store
 from ..versions import parse_as_of
-from .grow import extend_view
+from .grow import grown_view
 from .view import TenantView
 
 # M22: the stages inside one retrieval, so a latency claim has an address instead of a
@@ -87,7 +87,9 @@ class HybridIndex:
             self.invalidate(tenant_id)
             self._view(tenant_id)
             return "rebuild"
-        extend_view(view, [c for c in chunks if c.chunk_id not in held])
+        # M32: a swap, not an edit. A request that already holds `view` finishes against a
+        # structure nothing writes to, and the next request finds the grown one.
+        self._views[tenant_id] = grown_view(view, [c for c in chunks if c.chunk_id not in held])
         self._versions[tenant_id] = version
         return "extend"
 

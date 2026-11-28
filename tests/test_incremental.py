@@ -54,11 +54,39 @@ def test_an_ingested_document_is_appended_not_rebuilt(mini_store, tmp_path):
     # hashed vectors collide, so "no match" is not an empty list: assert on the document
     assert all(passage.doc_id != "library-rules" for passage in before)
     built = index.view("campus")
+    before = len(built._chunks)
     _add(mini_store, tmp_path, "library-rules.md", NEW_DOC)
     assert index.refresh("campus") == "extend"
-    assert index.view("campus") is built  # the same object: nothing was rebuilt
+    # M32: the growth is a new view. The one a request may be holding is left as it was, so
+    # nothing was rebuilt *and* nothing was written to under a reader.
+    assert index.view("campus") is not built
+    assert len(built._chunks) == before
+    assert "library-rules" not in built._index_of
     hits = index.search("library loans", tenant_id="campus", k=3)
     assert hits and hits[0].doc_id == "library-rules"
+
+
+def test_a_growth_never_writes_to_the_view_a_request_holds(mini_store, tmp_path):
+    """M32: the checker used to clear the idf dict and extend lists under a scoring loop.
+
+    A request that grabbed the view before the ingest has to finish against a complete
+    structure - that is why the growth copies and the index swaps, instead of extending.
+    """
+    index = HybridIndex(mini_store)
+    index.search("attendance", tenant_id="campus", k=1)
+    held = index.view("campus")
+    chunks, tokens = list(held._chunks), len(held._tokens)
+    idf = dict(held._sparse.idf)
+    _add(mini_store, tmp_path, "library-rules.md", NEW_DOC)
+    _add(mini_store, tmp_path, "exam-rules.md", EXAM_DOC)
+    assert index.refresh("campus") == "extend"
+    # the containers an append would have touched are the ones still holding their old rows
+    assert held._chunks == chunks
+    assert len(held._tokens) == tokens
+    assert held._sparse.idf == idf  # the sweep landed on a copy, not on the held dict
+    assert held.search("attendance for every course", k=1, mode="hybrid")
+    grown = index.view("campus")
+    assert grown is not held and len(grown._chunks) == len(chunks) + 2
 
 
 def test_a_changed_document_rebuilds(mini_store, tmp_path):

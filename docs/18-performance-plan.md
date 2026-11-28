@@ -390,6 +390,56 @@ ask again.
 
 ---
 
+## M32 — Copy-on-write growth, so a checker never writes under a reader
+
+**Why:** M31 moved the ingest check onto a background thread, which is also where the extend it
+triggers started sharing a view with request threads. `extend_view` mutated that view in place:
+`list.extend` on the chunk and token lists, `np.vstack` rebinding the matrix, and
+`BM25Index.append` doing `idf.clear()` followed by `update()` on the very dict a scoring loop
+indexes. Between those two calls every term is briefly absent from `idf`, so a request could raise
+`KeyError` on a corpus it had just been answering from — and `_doc_len` grew while a scoring loop
+was using it as an index. The lock covered builders and refreshers agreeing with each other, never
+a search.
+
+**Changes**
+
+- `grow.grown_view()` replaces `extend_view()`: it returns a **new** view — a shallow copy whose
+  corpus-bearing attributes are replaced with copies that include the new chunks — and
+  `HybridIndex._refresh_locked` assigns it into `_views[tenant_id]` rather than editing the old
+  one. A request that already holds the old view finishes against a structure nothing writes to.
+- `BM25Index.grown()` replaces `append()`: it copies `_doc_len`, copies the postings dict, copies
+  only the posting lists the new chunks extend, and computes a **new** `idf` dict, which the new
+  view's embedder and rankers receive. `previous` keeps its own dict, so a search in flight keeps
+  a consistent postings/idf pair. Posting lists of untouched terms are shared, not copied.
+- Tests: the appended-not-rebuilt test now asserts a swap; a new test asserts the held view's
+  chunks, tokens and `idf` are exactly what they were after a growth, and that it still answers.
+
+**Measured — the copy.** 30 consecutive grows from 34 to 64 chunks: **median 2.36 ms, max 6.90 ms,
+82.5 ms in total**. That is the whole refresh-on-extend, store reads included, and it is the only
+work M32 adds per ingest.
+
+**Measured — under load.** `results/soak-writer-cow.md`: 10 minutes at 10 unpaced users with a
+write every 20 s — **433,836 requests, 0 shed, 0 failures**, p50 11.38 ms, **p95 29.04 ms**, p99
+42.04 ms, 723 rps; the corpus went 18 -> 48 documents (124 chunks) at an ingest p95 of 41.89 ms with
+0 errors; and the counters show the extent on the checker thread — 591 checks, **29 of them doing
+the work** (562 found nothing), 1 thread, `on_request_thread: false`, 0.0 ms per request, no errors.
+
+**The tail moved, and it is not the copy.** 29.04 ms is +4.2 ms over the writer's three interleaved
+rounds twenty minutes earlier (24.21, 25.12, 24.80) on pre-M32 code. But this run is uniformly
+slower — 723 rps against 832-862, ingest p95 41.89 against 31.9 — and the copy is 82 ms spread over
+433,836 requests, 0.0002 ms per request, which cannot move a percentile. The nine arms already
+recorded this desktop moving an arm that far on identical code (the control went 21.48 -> 29.45
+between rounds). So what this soak confirms is the mechanism: an ingest served for ten minutes with
+no failure, no shed, and every extent on its own thread. It does **not** claim the tail did not move
+- one session cannot, and the report says so.
+
+**What it does not settle:** `results/scale.md` measured the append at 453 ms at 10k chunks on the
+in-place version. The copy adds O(chunks) pointer moves and a second matrix allocation rather than
+re-tokenisation, but it has not been re-measured at 10k. And the memory cost is real: for the moment
+a growth is in flight the process holds two structures (L23).
+
+---
+
 ## Ordering rationale
 
 | phase | what it buys | why it cannot move later |
@@ -402,6 +452,7 @@ ask again.
 | M27 | closes the last correctness gap | independent of all of the above, so it can go last without blocking |
 | M28 | instruments: a refusal rate with an interval, and a soak that ingests | it adds no work to the request path, but every later claim about either is measured with it |
 | M31 | the ingest check off the request path, and a verdict on the split | it changes who pays for the check, so it has to land before the nine arms measure the code that ships |
+| M32 | a growth that cannot be seen half-applied | M31 put the growth on a thread; the copy has to land before an ingest under load can be trusted |
 
 ## What this plan deliberately does not include
 
