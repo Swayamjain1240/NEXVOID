@@ -1,0 +1,59 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "417a078",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "row": {
+    "users": 10,
+    "requests": 381267,
+    "served": 381267,
+    "shed": 0,
+    "shed_rate": 0.0,
+    "failures": 0,
+    "wall_seconds": 600.03,
+    "p50_ms": 13.124,
+    "p95_ms": 33.123,
+    "p99_ms": 49.052,
+    "shed_p95_ms": 0.0,
+    "rps": 635.4,
+    "duration_seconds": 600.0,
+    "error_rate": 0.0,
+    "reload": {
+      "count": 592,
+      "sampled": 592,
+      "total_ms": 1510.305,
+      "p50_ms": 1.773,
+      "p95_ms": 7.036,
+      "max_ms": 41.719,
+      "outcomes": {
+        "none": 592
+      },
+      "threads": 1,
+      "interval_ms": 1000.0,
+      "on_request_thread": false,
+      "errors": {}
+    },
+    "reload_on_thread": true,
+    "reload_ms_per_request": 0.0,
+    "pregrown_documents": 30,
+    "documents_before": 48,
+    "documents_after": 48,
+    "chunks_after": 124,
+    "think_ms": 0.0
+  },
+  "notes": [
+    "- p95 after 10 minutes: 33.12 ms, +14.93 ms against the short-run p95 (18.19 ms). A leak or an unbounded cache would show here as growth.",
+    "- The reload check did **not** run on a request thread (M31): 1 per-tenant checker thread(s) woke every 1000 ms and made 592 checks in 1510.31 ms (p50 1.77 ms), outcomes {'none': 592}. 592 of them found the corpus unchanged and only 0 refreshed anything, so the per-request cost of this check is zero by construction rather than small.",
+    "- NFR-01 is written at 10 users, and this run is exactly that load held for 10 minutes with no pause between requests: p95 33.12 ms against a 50 ms target at 10 concurrent users. Nothing was shed, so every request offered was answered inside it.",
+    "- Nothing was shed in this run, so the admission bound never became the binding constraint; it is a ceiling, not a throttle on normal traffic.",
+    "- Unlike the burst, this run cannot borrow credit from an idle moment: the threshold holds under sustained load.",
+    "- Error rate 0.000% over 381267 requests; these are",
+    "  dropped connections, and none of them changed an answer's content.",
+    "- The per-tenant view is the only thing that grows with traffic, and it is keyed by",
+    "  tenant, so this run also checks that repeated requests do not accumulate per request.",
+    "- The answer cache is off here (`ATLAS_CACHE_SIZE=0`), so this is the sustained cost of answering every request rather than the cost of repeating one; `results/cache.md` is where a warm cache is measured."
+  ]
+}

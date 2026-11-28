@@ -53,7 +53,8 @@ repository is not reproducible, this receipt is the answer.
 | soak through a live ingest (10 min at 10 users, p95 23.70 ms, 30 appends, 0 shed, 0 failures) | `results/soak-writer.md` |
 | control for that soak: the same writes into a tenant nobody reads (p95 28.18 ms, served corpus unchanged) - above the writer in that session, which the report shows is host variance rather than a cost of writing | `results/soak-writer-control.md` |
 | the view-size arm: the same 48 documents held still (p95 24.67 ms); the three arms bracket the tail and do not divide it, see the report | `results/soak-pregrown.md`, `results/soak.md` |
-| the reload path measured directly (600 calls, 1,793 ms after M30's corpus version, 3,031 ms before; 29 doing work, 0.0033 ms per request; also on `/v1/metrics`) | `results/soak-writer.md` |
+| the reload path measured directly and then moved off the request path (M29 counters: 600 calls, 1,793 ms after M30's corpus version and 3,031 ms before; M31: on its own thread per tenant, 0.0 ms per request; also on `/v1/metrics`) | `results/soak-writer.md`, `results/soak-interleaved.md` |
+| the three soak arms repeated and rotated, nine runs of ten minutes (control 22.93, writer 24.80, pre-grown 33.12 ms median; the split is dropped, the view-size term alone is separated) | `results/soak-interleaved.md` |
 | answer selection: topic-list answers 8 → 0, top-1 from the right document 20/24 · 12/12 · 11/12 | `results/answer_selection.md` |
 | fusion depth: offline hybrid 0.88 → 0.92 (NFR-04 met), and the FR-11 counterfactual | `results/fusion.md` |
 | phrase-level novelty on a fresh v4 set: refused, it also refuses answerable questions | `results/phrase.md` |
@@ -72,7 +73,7 @@ repository is not reproducible, this receipt is the answer.
 | `ATLAS_MAX_WAITING` | 64 | requests allowed to wait for a slot |
 | `ATLAS_ADMISSION_WAIT_MS` | 25 | how long a waiter waits before `503 OVERLOADED` |
 | `ATLAS_CACHE_SIZE` | 256 | exact-answer cache entries per process; 0 disables it (the load reports set 0) |
-| `ATLAS_RELOAD_MS` | 1000 | how often a serving process checks the store for an ingest; 0 disables the check. The check is one row read of a trigger-maintained `corpus_version`, not a re-hash of the corpus |
+| `ATLAS_RELOAD_MS` | 1000 | how often a serving process checks the store for an ingest; 0 disables the check. The check is one row read of a trigger-maintained `corpus_version`, not a re-hash of the corpus, and since M31 it runs on one background thread per tenant rather than on whichever request arrived first in the interval |
 
 `atlas.cli serve --workers N` runs N processes behind one listening socket (the portable form of
 `SO_REUSEPORT`; Windows has no such option). Each worker has its own store, index, admission bound

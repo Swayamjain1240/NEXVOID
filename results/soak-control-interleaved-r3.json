@@ -1,0 +1,70 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "417a078",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "row": {
+    "users": 10,
+    "requests": 542246,
+    "served": 542246,
+    "shed": 0,
+    "shed_rate": 0.0,
+    "failures": 0,
+    "wall_seconds": 600.07,
+    "p50_ms": 9.058,
+    "p95_ms": 22.931,
+    "p99_ms": 32.752,
+    "shed_p95_ms": 0.0,
+    "rps": 903.6,
+    "duration_seconds": 600.0,
+    "error_rate": 0.0,
+    "reload": {
+      "count": 593,
+      "sampled": 593,
+      "total_ms": 856.584,
+      "p50_ms": 1.125,
+      "p95_ms": 3.931,
+      "max_ms": 11.034,
+      "outcomes": {
+        "none": 593
+      },
+      "threads": 1,
+      "interval_ms": 1000.0,
+      "on_request_thread": false,
+      "errors": {}
+    },
+    "reload_on_thread": true,
+    "reload_ms_per_request": 0.0,
+    "documents_before": 18,
+    "documents_after": 18,
+    "chunks_after": 34,
+    "writer_seconds": 20.0,
+    "writer_tenant": "campus-control",
+    "documents_written": 30,
+    "writer_documents_before": 0,
+    "writer_documents_after": 30,
+    "writer_chunks_after": 90,
+    "write_p95_ms": 25.986,
+    "write_errors": 0,
+    "think_ms": 0.0
+  },
+  "notes": [
+    "- A concurrent writer appended 30 generated documents (one every 20 s) through the production ingest path into tenant `campus-control`, which no request above touched: that tenant went 0 -> 30 documents (90 chunks) while the served corpus stayed at 18 documents (34 chunks).",
+    "- This is the control for `results/soak-writer.md`, which appended the same documents to the served tenant. Here the served view's corpus version never changed, so no refresh ever ran: this p95 keeps the cost of writing at all - WAL, a second connection and a larger file - plus the version checks below, and nothing else.",
+    "- The write side never took the read side with it: ingest p95 25.99 ms, 0 errors. Both connections run WAL (M26), so a write appends beside a reader instead of taking the database lock.",
+    "- The appended documents are generated text over a 300-word vocabulary: they exist to be ingested, not to be answered. This run is a claim about serving through an ingest, not about answer quality.",
+    "- p95 after 10 minutes: 22.93 ms, +4.74 ms against the short-run p95 (18.19 ms). A leak or an unbounded cache would show here as growth.",
+    "- The reload check did **not** run on a request thread (M31): 1 per-tenant checker thread(s) woke every 1000 ms and made 593 checks in 856.58 ms (p50 1.12 ms), outcomes {'none': 593}. 593 of them found the corpus unchanged and only 0 refreshed anything, so the per-request cost of this check is zero by construction rather than small.",
+    "- NFR-01 is written at 10 users, and this run is exactly that load held for 10 minutes with no pause between requests: p95 22.93 ms against a 50 ms target at 10 concurrent users. Nothing was shed, so every request offered was answered inside it.",
+    "- Nothing was shed in this run, so the admission bound never became the binding constraint; it is a ceiling, not a throttle on normal traffic.",
+    "- Unlike the burst, this run cannot borrow credit from an idle moment: the threshold holds under sustained load.",
+    "- Error rate 0.000% over 542246 requests; these are",
+    "  dropped connections, and none of them changed an answer's content.",
+    "- The per-tenant view is the only thing that grows with traffic, and it is keyed by",
+    "  tenant, so this run also checks that repeated requests do not accumulate per request.",
+    "- The answer cache is off here (`ATLAS_CACHE_SIZE=0`), so this is the sustained cost of answering every request rather than the cost of repeating one; `results/cache.md` is where a warm cache is measured."
+  ]
+}

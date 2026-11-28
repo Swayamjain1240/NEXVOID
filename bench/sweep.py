@@ -43,6 +43,7 @@ import http.client
 import json
 import multiprocessing
 import sqlite3
+import statistics
 import sys
 import tempfile
 import threading
@@ -308,12 +309,20 @@ def soak(questions: list[str], db: Path, *, seconds: float, users: int = 10,
             writer.join(timeout=30.0)
         server.shutdown()
         server.server_close()
+        state.close()  # M31: stop the per-tenant checkers before their store goes away
     row["duration_seconds"] = seconds
     row["error_rate"] = round(row["failures"] / row["requests"], 6) if row["requests"] else 0.0
-    # M29: the reload path's own reading, taken from the process that paid for it
+    # M29/M30: the reload path's own reading, taken from the process that paid for it
     row["reload"] = state.reload_stats()
+    # M31: on its own thread the check costs the request path nothing, so a per-request share
+    # would be a made-up number: record it as zero and say so in the report.
+    row["reload_on_thread"] = not row["reload"].get("on_request_thread", True)
     row["reload_ms_per_request"] = (
-        round(row["reload"]["total_ms"] / row["requests"], 6) if row["requests"] else None
+        0.0
+        if row["reload_on_thread"]
+        else round(row["reload"]["total_ms"] / row["requests"], 6)
+        if row["requests"]
+        else None
     )
     if pregrow:
         row["pregrown_documents"] = pregrow
@@ -441,6 +450,7 @@ def write_soak(row: dict, payload: dict, *, stem: str = "") -> None:
         + (f" --writer-seconds {row['writer_seconds']:.0f}" if row.get("writer_seconds") else "")
         + (f" --writer-tenant {tenant}" if tenant != SETTINGS.default_tenant else "")
         + (f" --pregrow {row['pregrown_documents']}" if row.get("pregrown_documents") else "")
+        + (f" --out {stem}" if stem.startswith("soak-") and stem != soak_stem(row) else "")
         + f"` · commit `{payload['provenance']['commit']}`",
         "",
         "| metric | value |",
@@ -776,6 +786,19 @@ def notes_for_soak(row: dict, bench_p95: float | None) -> list[str]:
             "unknown rather than zero; `results/soak-writer.md` and "
             "`results/soak-pregrown.md` carry the counters."
         )
+    elif row.get("reload_on_thread"):
+        outcomes = reload.get("outcomes", {})
+        idle = outcomes.get("none", 0) + outcomes.get("missing", 0)
+        reload_line = (
+            f"- The reload check did **not** run on a request thread (M31): "
+            f"{reload.get('threads', 0)} per-tenant checker thread(s) woke every "
+            f"{reload.get('interval_ms', 0.0):.0f} ms and "
+            f"made {reload.get('count', 0)} checks in {reload.get('total_ms', 0.0):.2f} ms "
+            f"(p50 {reload.get('p50_ms') or 0.0:.2f} ms), outcomes {outcomes}. {idle} of them "
+            f"found the corpus unchanged and only {reload.get('count', 0) - idle} refreshed "
+            f"anything, so the per-request cost of this check is zero by construction rather than "
+            f"small."
+        )
     else:
         outcomes = reload.get("outcomes", {})
         idle = outcomes.get("none", 0) + outcomes.get("missing", 0)
@@ -817,6 +840,150 @@ def notes_for_soak(row: dict, bench_p95: float | None) -> list[str]:
         "answering every request rather than the cost of repeating one; `results/cache.md` is "
         "where a warm cache is measured.",
     ]
+
+
+INTERLEAVED_ARMS = ("control", "writer", "pregrown")
+
+
+def _interleaved() -> dict[str, list[dict]]:
+    """Every repeated arm, newest stem order, keyed by arm."""
+    arms: dict[str, list[dict]] = {arm: [] for arm in INTERLEAVED_ARMS}
+    for path in sorted(RESULTS.glob("soak-*-interleaved-r*.json")):
+        for arm in INTERLEAVED_ARMS:
+            prefix = f"soak-{arm}-interleaved-r"
+            if path.stem.startswith(prefix):
+                arms[arm].append(json.loads(path.read_text(encoding="utf-8"))["row"])
+    return arms
+
+
+def interleave_summary() -> int:
+    """M31: repeated, rotated arms as a median with a range, instead of one session each.
+
+    The rule is fixed before the numbers are in, so the result cannot pick its own test: the
+    writing/view-size split is measurable when the arms order as control < writer < pre-grown
+    *and* their [min, max] ranges do not overlap. Anything less is reported as unresolved and
+    the split is dropped rather than quoted with a range that covers the difference.
+    """
+    arms = _interleaved()
+    if any(not runs for runs in arms.values()):
+        missing = [arm for arm, runs in arms.items() if not runs]
+        raise SystemExit(f"no interleaved runs for: {', '.join(missing)}")
+    base = _committed_row("bench") or {}
+    entry = next(
+        (item for item in base.get("rows", []) if item["users"] == arms["writer"][0]["users"]),
+        None,
+    )
+    short = entry["p95_ms"] if entry else None
+    lines = [
+        "# The three arms, repeated and rotated (M31)",
+        "",
+        "Command: `python -m bench.sweep --interleave-summary` · commit "
+        f"`{provenance()['commit']}`",
+        "",
+        "One 10-minute session per arm could not separate a 2-3 ms split from a 6.5 ms session "
+        "shift (M30). Each round here runs all three arms back to back in a rotated order, so a "
+        "slow patch of the host lands on a different arm each time, and a median over the rounds "
+        "absorbs the rest.",
+        "",
+    ]
+    summary: dict[str, dict] = {}
+    for arm in INTERLEAVED_ARMS:
+        runs = arms[arm]
+        p95 = [run["p95_ms"] for run in runs]
+        rps = [run["rps"] for run in runs]
+        median = statistics.median(p95)
+        summary[arm] = {
+            "runs": len(runs),
+            "p95": p95,
+            "median": round(median, 3),
+            "min": min(p95),
+            "max": max(p95),
+            "rps": rps,
+            "reload_calls": [run.get("reload", {}).get("count") for run in runs],
+            "served": [run.get("documents_after") for run in runs],
+        }
+        lines += [
+            f"## {arm}",
+            "",
+            "| round | p95 ms | sustained rps | served documents | reload checks |",
+            "|---|---|---|---|---|",
+            *[
+                f"| {number + 1} | {run['p95_ms']:.2f} | {run['rps']:.1f} | "
+                f"{run.get('documents_after')} | {run.get('reload', {}).get('count')} |"
+                for number, run in enumerate(runs)
+            ],
+            f"| **median** | **{median:.2f}** | {statistics.median(rps):.1f} | "
+            f"{runs[0].get('documents_after')} | |",
+            "",
+            f"Range {min(p95):.2f}-{max(p95):.2f} ms over {len(runs)} rounds.",
+            "",
+        ]
+    low, mid, high = (summary[arm] for arm in INTERLEAVED_ARMS)
+    ordered = low["median"] < mid["median"] < high["median"]
+    apart = low["max"] < mid["min"] and mid["max"] < high["min"]
+    lines += ["## Verdict", ""]
+    if ordered and apart:
+        lines += [
+            f"**The split is measurable: the three ranges do not overlap.** Control "
+            f"{low['median']:.2f} ms ({low['min']:.2f}-{low['max']:.2f}), writer "
+            f"{mid['median']:.2f} ({mid['min']:.2f}-{mid['max']:.2f}), pre-grown "
+            f"{high['median']:.2f} ({high['min']:.2f}-{high['max']:.2f}). So of the writer's "
+            f"{mid['median'] - (short or 0):+.2f} ms over the short curve, about "
+            f"{low['median'] - (short or 0):+.2f} ms is writing beside the service and about "
+            f"{high['median'] - (short or 0):+.2f} ms is the larger view, with the writer between "
+            f"them because its view averages half its final size.",
+        ]
+    else:
+        lines += [
+            f"**The split is dropped.** The arms read control {low['median']:.2f} "
+            f"({low['min']:.2f}-{low['max']:.2f}), writer {mid['median']:.2f} "
+            f"({mid['min']:.2f}-{mid['max']:.2f}) and pre-grown {high['median']:.2f} "
+            f"({high['min']:.2f}-{high['max']:.2f}); "
+            + ("the medians order as the model expects but the ranges overlap, " if ordered else
+               "the medians do not even order as the model expects, ")
+            + "so writing and view size stay one bracket rather than two terms. What the reports "
+            "quote is the counted reload (on its own thread since M31, so zero per request) and "
+            "the bracket, and L23 records the remaining question rather than a number.",
+        ]
+    # The same non-overlap reading, applied to one pair at a time: it cannot resurrect the split
+    # (the rule above needs all three ordered and apart), but a pair whose ranges are disjoint is
+    # a real difference and the report should say so rather than leave it in the JSON.
+    apart_pairs = []
+    for index, first in enumerate(INTERLEAVED_ARMS):
+        for second in INTERLEAVED_ARMS[index + 1:]:
+            left, right = summary[first], summary[second]
+            for lower, upper, low_name, high_name in (
+                (left, right, first, second),
+                (right, left, second, first),
+            ):
+                if lower["max"] < upper["min"]:
+                    apart_pairs.append(
+                        f"{lower['median']:.2f} ms for {low_name} sits entirely below "
+                        f"{high_name} ({lower['min']:.2f}-{lower['max']:.2f} against "
+                        f"{upper['min']:.2f}-{upper['max']:.2f}, a gap of "
+                        f"{upper['min'] - lower['max']:.2f} ms at the closest points)"
+                    )
+                    break
+    if apart_pairs:
+        lines += [
+            "",
+            "Read pairwise on the same rule, "
+            + "; ".join(apart_pairs)
+            + ". Those two ranges are separated without resurrecting the split: the pair that is "
+            "not named here is the pair whose difference one arm's own range covers, which is why "
+            "the three-term verdict above stands.",
+        ]
+    files = {
+        "provenance": provenance(),
+        "short_curve_p95": short,
+        "arms": summary,
+        "ordered": ordered,
+        "ranges_apart": apart,
+    }
+    (RESULTS / "soak-interleaved.json").write_text(json.dumps(files, indent=2), encoding="utf-8")
+    (RESULTS / "soak-interleaved.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("written: results/soak-interleaved.md")
+    return 0
 
 
 def main() -> int:
@@ -869,6 +1036,12 @@ def main() -> int:
         help="report stem for this run (default bench; use another name to keep the curve)",
     )
     parser.add_argument("--label", default="", help="one-line qualifier for the report title")
+    parser.add_argument(
+        "--interleave-summary",
+        action="store_true",
+        help="summarise the repeated arms (results/soak-<arm>-interleaved-r<N>) as medians with "
+        "ranges, and say whether the writing/view-size split is measurable",
+    )
     args = parser.parse_args()
 
     if args.writer_seconds < 0:
@@ -881,6 +1054,8 @@ def main() -> int:
     if args.writer_tenant and not args.writer_seconds:
         raise SystemExit("--writer-tenant needs --writer-seconds: there is no writer to place")
 
+    if args.interleave_summary:
+        return interleave_summary()
     if args.render_existing:
         stem = args.render_existing
         path = RESULTS / f"{stem}.json"
@@ -984,7 +1159,10 @@ def main() -> int:
             "row": row,
             "notes": notes_for_soak(row, bench_p95),
         }
-        write_soak(row, payload)
+        # M31: a labelled arm of an interleaved experiment gets its own stem, so nine runs of
+        # the same three arms cannot overwrite each other or the canonical reports
+        stem = args.out if args.out != "bench" else ""
+        write_soak(row, payload, stem=stem)
         print(f"p50 {row['p50_ms']} ms · p95 {row['p95_ms']} ms · p99 {row['p99_ms']} ms · "
               f"{row['rps']} rps · {row['shed']} shed · {row['failures']} failures")
         if row.get("writer_seconds"):

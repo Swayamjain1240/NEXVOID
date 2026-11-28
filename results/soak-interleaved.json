@@ -1,0 +1,92 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "417a078",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "short_curve_p95": 18.19,
+  "arms": {
+    "control": {
+      "runs": 3,
+      "p95": [
+        21.48,
+        29.449,
+        22.931
+      ],
+      "median": 22.931,
+      "min": 21.48,
+      "max": 29.449,
+      "rps": [
+        958.0,
+        723.9,
+        903.6
+      ],
+      "reload_calls": [
+        593,
+        592,
+        593
+      ],
+      "served": [
+        18,
+        18,
+        18
+      ]
+    },
+    "writer": {
+      "runs": 3,
+      "p95": [
+        24.212,
+        25.122,
+        24.797
+      ],
+      "median": 24.797,
+      "min": 24.212,
+      "max": 25.122,
+      "rps": [
+        862.2,
+        832.1,
+        835.4
+      ],
+      "reload_calls": [
+        592,
+        592,
+        592
+      ],
+      "served": [
+        48,
+        48,
+        48
+      ]
+    },
+    "pregrown": {
+      "runs": 3,
+      "p95": [
+        33.123,
+        34.761,
+        26.174
+      ],
+      "median": 33.123,
+      "min": 26.174,
+      "max": 34.761,
+      "rps": [
+        635.4,
+        625.7,
+        795.2
+      ],
+      "reload_calls": [
+        592,
+        590,
+        593
+      ],
+      "served": [
+        48,
+        48,
+        48
+      ]
+    }
+  },
+  "ordered": true,
+  "ranges_apart": false
+}

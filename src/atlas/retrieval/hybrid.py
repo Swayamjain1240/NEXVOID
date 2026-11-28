@@ -11,6 +11,8 @@ fused list, so a revision that was not in force cannot vote at all.
 
 from __future__ import annotations
 
+import threading
+
 from ..config import SETTINGS, Settings
 from ..interfaces import InputError, Passage
 from ..store import Store
@@ -35,11 +37,16 @@ class HybridIndex:
         # M30: the corpus version each view was built from, so an ingest can be noticed with
         # one row read instead of re-hashing every document id (M26's signature)
         self._versions: dict[str, int] = {}
+        # M31: the background checker and a request thread can both reach these, so building and
+        # extending take a lock. Search itself does not: it reads a view it already holds, which
+        # is the same in-place concurrent read M26 shipped.
+        self._lock = threading.RLock()
 
     def invalidate(self, tenant_id: str) -> None:
         """Drop one tenant's view; the next search rebuilds it from the store."""
-        self._views.pop(tenant_id, None)
-        self._versions.pop(tenant_id, None)
+        with self._lock:
+            self._views.pop(tenant_id, None)
+            self._versions.pop(tenant_id, None)
 
     def refresh(self, tenant_id: str) -> str:
         """Pick up an ingest without dropping the view (M26).
@@ -52,6 +59,10 @@ class HybridIndex:
         The check is one row read (M30). The view is looked up first, so a tenant nobody has
         asked about costs nothing at all.
         """
+        with self._lock:
+            return self._refresh_locked(tenant_id)
+
+    def _refresh_locked(self, tenant_id: str) -> str:
         view = self._views.get(tenant_id)
         if view is None:
             return "missing"
@@ -169,7 +180,12 @@ class HybridIndex:
 
     def _view(self, tenant_id: str) -> TenantView | None:
         view = self._views.get(tenant_id)
-        if view is None:
+        if view is not None:
+            return view
+        with self._lock:
+            view = self._views.get(tenant_id)
+            if view is not None:
+                return view
             chunks = self._store.list_chunks(tenant_id=tenant_id)
             if not chunks:
                 return None

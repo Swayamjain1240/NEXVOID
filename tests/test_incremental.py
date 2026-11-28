@@ -141,10 +141,17 @@ def test_a_serving_process_picks_up_an_ingest(tmp_path):
             other.upsert_document(tenant_id="campus", path=doc)
         finally:
             other.close()
-        time.sleep(0.005)  # longer than reload_ms, so the next request may look
+        # M31: the check is a thread, so the bound is "within one interval", not "by the next
+        # request". Wait for the tick rather than assuming it has happened.
+        deadline = time.monotonic() + 2.0
         answer = _ask(base, "library loans")
+        while answer["citations"][0]["doc_id"] != "library-rules":
+            assert time.monotonic() < deadline, "the checker did not pick the ingest up in 2 s"
+            time.sleep(0.01)
+            answer = _ask(base, "library loans")
         assert answer["refused"] is False
         assert answer["citations"][0]["doc_id"] == "library-rules"
+        assert state.reload_stats()["outcomes"].get("extend") == 1
     finally:
         server.shutdown()
         server.server_close()
@@ -179,3 +186,36 @@ def test_the_corpus_version_moves_only_when_the_corpus_does(mini_store, tmp_path
     revised = NEW_DOC.replace("four books at a time", "three books at a time")
     _add(mini_store, tmp_path, "library-rules.md", revised)
     assert mini_store.corpus_version(tenant) > added
+
+
+def test_no_request_pays_for_the_reload_check(mini_store, tmp_path):
+    """M31: the check is on a per-tenant thread, so a request's cost does not include it.
+
+    Under M26-M30 this test would fail by contradiction: the first request after the interval
+    did the store round trip itself, so serving N requests for ten intervals meant N checks.
+    """
+    index = HybridIndex(mini_store)
+    settings = dataclasses.replace(SETTINGS, reload_ms=1000.0)
+    state = ServerState.__new__(ServerState)  # no server: the state is all the handler needs
+    state.settings = settings
+    state.store = mini_store
+    state.index = index
+    from atlas.admission import Admission
+    from atlas.cache import AnswerCache
+    from atlas.refresher import Reloaders
+
+    state.admission = Admission(limit=4, queue_limit=4, wait_ms=1)
+    state.cache = AnswerCache(0)
+    state.reloaders = Reloaders(index, settings)
+
+    try:
+        index.view("campus")  # a view has to exist before a check can find a change
+        for _ in range(20):
+            state.reload("campus")  # what every request does: one dict lookup
+        stats = state.reload_stats()
+        assert stats["threads"] == 1
+        assert stats["on_request_thread"] is False
+        assert stats["count"] == 0  # nothing checked: the interval has not elapsed
+        assert stats["interval_ms"] == 1000.0
+    finally:
+        state.close()

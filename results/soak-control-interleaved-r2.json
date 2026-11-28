@@ -1,0 +1,71 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "417a078",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "row": {
+    "users": 10,
+    "requests": 434404,
+    "served": 434404,
+    "shed": 0,
+    "shed_rate": 0.0,
+    "failures": 0,
+    "wall_seconds": 600.06,
+    "p50_ms": 11.412,
+    "p95_ms": 29.449,
+    "p99_ms": 45.026,
+    "shed_p95_ms": 0.0,
+    "rps": 723.9,
+    "duration_seconds": 600.0,
+    "error_rate": 0.0,
+    "reload": {
+      "count": 592,
+      "sampled": 592,
+      "total_ms": 1206.995,
+      "p50_ms": 1.41,
+      "p95_ms": 5.175,
+      "max_ms": 58.076,
+      "outcomes": {
+        "none": 592
+      },
+      "threads": 1,
+      "interval_ms": 1000.0,
+      "on_request_thread": false,
+      "errors": {}
+    },
+    "reload_on_thread": true,
+    "reload_ms_per_request": 0.0,
+    "documents_before": 18,
+    "documents_after": 18,
+    "chunks_after": 34,
+    "writer_seconds": 20.0,
+    "writer_tenant": "campus-control",
+    "documents_written": 30,
+    "writer_documents_before": 0,
+    "writer_documents_after": 30,
+    "writer_chunks_after": 90,
+    "write_p95_ms": 28.062,
+    "write_errors": 0,
+    "think_ms": 0.0
+  },
+  "notes": [
+    "- A concurrent writer appended 30 generated documents (one every 20 s) through the production ingest path into tenant `campus-control`, which no request above touched: that tenant went 0 -> 30 documents (90 chunks) while the served corpus stayed at 18 documents (34 chunks).",
+    "- This is the control for `results/soak-writer.md`, which appended the same documents to the served tenant. Here the served view's corpus version never changed, so no refresh ever ran: this p95 keeps the cost of writing at all - WAL, a second connection and a larger file - plus the version checks below, and nothing else.",
+    "- This arm read *above* the writer soak (29.45 ms against 23.70) with a throughput of 724 rps against 894, which is the host being slower for these ten minutes rather than a cost of writing into an unread tenant. A difference that should be one-directional cannot be read from one session: `results/soak-writer.md` sizes both sessions against each other.",
+    "- The write side never took the read side with it: ingest p95 28.06 ms, 0 errors. Both connections run WAL (M26), so a write appends beside a reader instead of taking the database lock.",
+    "- The appended documents are generated text over a 300-word vocabulary: they exist to be ingested, not to be answered. This run is a claim about serving through an ingest, not about answer quality.",
+    "- p95 after 10 minutes: 29.45 ms, +11.26 ms against the short-run p95 (18.19 ms). A leak or an unbounded cache would show here as growth.",
+    "- The reload check did **not** run on a request thread (M31): 1 per-tenant checker thread(s) woke every 1000 ms and made 592 checks in 1206.99 ms (p50 1.41 ms), outcomes {'none': 592}. 592 of them found the corpus unchanged and only 0 refreshed anything, so the per-request cost of this check is zero by construction rather than small.",
+    "- NFR-01 is written at 10 users, and this run is exactly that load held for 10 minutes with no pause between requests: p95 29.45 ms against a 50 ms target at 10 concurrent users. Nothing was shed, so every request offered was answered inside it.",
+    "- Nothing was shed in this run, so the admission bound never became the binding constraint; it is a ceiling, not a throttle on normal traffic.",
+    "- Unlike the burst, this run cannot borrow credit from an idle moment: the threshold holds under sustained load.",
+    "- Error rate 0.000% over 434404 requests; these are",
+    "  dropped connections, and none of them changed an answer's content.",
+    "- The per-tenant view is the only thing that grows with traffic, and it is keyed by",
+    "  tenant, so this run also checks that repeated requests do not accumulate per request.",
+    "- The answer cache is off here (`ATLAS_CACHE_SIZE=0`), so this is the sustained cost of answering every request rather than the cost of repeating one; `results/cache.md` is where a warm cache is measured."
+  ]
+}

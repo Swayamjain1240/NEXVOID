@@ -325,6 +325,71 @@ actually served.
 
 ---
 
+## M31 — The check leaves the request thread, and nine arms settle the split
+
+**Why:** M30 left two sentences of L23 open. The reload was 6 µs of work but 1.46 ms of serving,
+because a request thread still had to wait its turn for the store connection to do it. And M30's
+split was withdrawn on one ten-minute session per arm, where a 6.5 ms session shift had to be told
+apart from a 2-3 ms effect: deciding whether the split exists at all needed each arm repeated and
+rotated, not one more session.
+
+**Changes**
+
+- `src/atlas/refresher.py`: `Reloaders` — one daemon thread per tenant that has been asked about,
+  waking every `ATLAS_RELOAD_MS` to call `index.refresh()` and counting what it finds. A request
+  now touches a dict. `ServerState.reload()` is that touch, `reload_stats()` delegates, and the new
+  `ServerState.close()` stops the threads before the store they read closes — `serve()`'s `finally`
+  and the soak's both call it.
+- `HybridIndex` takes an `RLock` around `invalidate`, `refresh` and the double-checked view build,
+  because a checker thread and request threads now build and extend the same view.
+- `bench/sweep.py --out <stem>` writes a labelled arm instead of overwriting `results/soak.md`, and
+  `--interleave-summary` reads the nine runs and applies a rule fixed **before** the numbers: the
+  split counts as measurable only if the medians order control < writer < pre-grown **and** the
+  three `[min, max]` ranges do not overlap.
+
+**Measured — the check.** `/v1/metrics` now reports `on_request_thread: false`, **0.0 ms per
+request**, and ~590 checks per ten-minute run made on the thread against 592-600 on the request
+thread in M30. The cost is zero by construction rather than small, which is what L23 asked for;
+`tests/test_incremental.py` pins it (20 `reload()` calls leave the counter at 0, one thread).
+
+**Measured — the arms.** Nine runs, 600 s each at 10 unpaced users, three rounds in a rotated order
+(r1 writer / control / pre-grown, r2 control / pre-grown / writer, r3 pre-grown / writer / control),
+90 minutes of soak in total. `results/soak-interleaved.md`:
+
+| arm | what changes under the run | p95 median | range | rps median |
+|---|---|---:|---|---:|
+| short curve | nothing | 18.19 | one run | — (a burst) |
+| control | writes into a tenant nobody reads | 22.93 | 21.48-29.45 | 903.6 |
+| writer | the same writes into the served tenant, 18 -> 48 documents | 24.80 | 24.21-25.12 | 835.4 |
+| pre-grown | 48 documents held still, nothing else running | 33.12 | 26.17-34.76 | 635.4 |
+
+The short curve is the 100-request burst from `results/bench.md`, quoted for its p95 only: its
+throughput belongs to a burst and is not comparable with a ten-minute soak. The medians order
+exactly as the model predicts — **+4.74 ms** for writing beside the service,
+**+1.87 ms** more when the same writes land in the served view, **+8.32 ms** again for the larger
+view on its own — and the rule still returns **the split is dropped**: the control's own range spans
+7.97 ms across its three rounds (21.48, 29.45, 22.93), so a range that wide covers the 1.87 ms the
+writer adds and the two cannot be separated. Repeating the arms did not make the writing term
+measurable, it measured the reason it is not: one arm moved 8 ms between rounds while the effect it
+brackets is 2. The writer's own range is 0.91 ms, which is the same experiment being cheap when the
+run is not sitting on a slow patch of the host.
+
+Two things the nine runs do establish, read off the same table. The **view-size term is separated**:
+the writer's entire range (24.21-25.12) lies below the pre-grown arm's entire range (26.17-34.76), a
+gap of 1.05 ms between the closest pair, so the larger view costs something independently of the
+three-term split the rule declined. And the **throughput ordering follows the latency ordering**
+in every round (control 903.6 rps median, writer 835.4, pre-grown 635.4), which is what a per-request
+cost and not a host patch looks like. Neither observation is used to resurrect the split: the
+claimed decomposition stays withdrawn, and `results/soak.md` keeps quoting the bracket plus the
+counted reload.
+
+**What it does not settle:** whether writing into a *served* tenant costs anything measurable in
+p95. Nine runs of ten minutes say it is under 2 ms and inside this desktop's own movement (L13,
+L19); a quieter host, or an effect measured on throughput rather than a tail, would be the way to
+ask again.
+
+---
+
 ## Ordering rationale
 
 | phase | what it buys | why it cannot move later |
@@ -336,6 +401,7 @@ actually served.
 | M26 | scale without a rebuild cliff | only matters once the corpus grows |
 | M27 | closes the last correctness gap | independent of all of the above, so it can go last without blocking |
 | M28 | instruments: a refusal rate with an interval, and a soak that ingests | it adds no work to the request path, but every later claim about either is measured with it |
+| M31 | the ingest check off the request path, and a verdict on the split | it changes who pays for the check, so it has to land before the nine arms measure the code that ships |
 
 ## What this plan deliberately does not include
 
