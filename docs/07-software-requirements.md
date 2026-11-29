@@ -174,8 +174,8 @@ and a measurement harness. Excludes model training, multi-modal input, and conta
 | Requirement class | Method | Artefact |
 |---|---|---|
 | Functional | automated tests + eval harness | `make test`, `results/eval_report.md` |
-| Performance | staged load test, 30-min soak | `results/bench_report.md` |
-| Security | adversarial suites in CI | `results/safety_report.md` |
+| Performance | staged load test, 30-min soak | `results/bench.md` |
+| Security | adversarial suites in CI | `results/safety.md` |
 | Reproducibility | clean-clone run in CI | CI log |
 
 A requirement is "met" only when its artefact exists in `results/` or the CI log. Statements in a

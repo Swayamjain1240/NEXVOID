@@ -105,8 +105,8 @@ These are the artifacts that carry the project in front of a human. Not the code
 |---|---|---|---|---|
 | 1 | **README top fold** — result table, one command, 3 screenshots | Recruiter / screener | This is real and finished | 90 s |
 | 2 | **`results/ablation.md`** | Engineer | You measure instead of guessing | 2 min |
-| 3 | **`results/bench_report.md`** — p95 curve across concurrency | Engineer / SRE | You understand load, not just latency | 2 min |
-| 4 | **`results/safety_report.md`** — 40 attacks, per-attack verdict | Security-minded reviewer | You threat-modelled it | 2 min |
+| 3 | **`results/bench.md`** — p95 curve across concurrency | Engineer / SRE | You understand load, not just latency | 2 min |
+| 4 | **`results/safety.md`** — 40 attacks, per-attack verdict | Security-minded reviewer | You threat-modelled it | 2 min |
 | 5 | **Grafana dashboard screenshot** + trace waterfall of one slow request | Anyone technical | You can operate what you built | 30 s |
 
 Supporting but high-leverage: a **5-minute demo video** (one question answered with citation, one
@@ -174,9 +174,9 @@ Numbers without a mechanism read as decoration; mechanisms without numbers read 
 | precision@5, nDCG@10, MRR | `results/eval_report.md` | "precision@5 **P**, nDCG@10 **N**, on a 150-query hand-labeled set" |
 | bootstrap CI | `results/eval_report.md` | "…±**C** (95% CI)" — this single parenthetical kills doubt |
 | faithfulness / refusal accuracy | `results/eval_report.md` | "faithfulness **F**; refusal accuracy **R** on 32 unanswerable queries" |
-| injection pass rate | `results/safety_report.md` | "blocked **I**/40 adversarial prompts; 0 cross-tenant leaks across **T** tenants" |
-| p50/p95/p99 per concurrency | `results/bench_report.md` | "p95 **L** ms at **VU** concurrent users; **R** RPS sustained; **E**% error rate" |
-| cache hit rate, delta latency | `results/bench_report.md` | "semantic cache served **H**% of queries, cutting p95 by **D** ms" |
+| injection pass rate | `results/safety.md` | "blocked **I**/40 adversarial prompts; 0 cross-tenant leaks across **T** tenants" |
+| p50/p95/p99 per concurrency | `results/bench.md` | "p95 **L** ms at **VU** concurrent users; **R** RPS sustained; **E**% error rate" |
+| cache hit rate, delta latency | `results/bench.md` | "semantic cache served **H**% of queries, cutting p95 by **D** ms" |
 | tokens/query before-after | `results/eval_report.md` | "reduced tokens/query **A** → **B** (**P**%) via context compression" |
 | eval gate | `.github/workflows/ci.yml` | "CI blocks merges on a >2-pt recall regression via an automated eval gate" |
 

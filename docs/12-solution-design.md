@@ -121,7 +121,7 @@ Value:   new policy is answerable immediately; the same question is re-tested in
 | Does it find the right policy? | recall@10 | dense-only | ≥ 0.90, beating both single retrievers | `results/eval_report.md` |
 | Does it rank precisely? | precision@5 | dense-only | ≥ 0.80 | same |
 | Does it refuse instead of guessing? | refusal accuracy | none | ≥ 0.95 | same |
-| Is it fast enough to use? | p95 latency | — | ≤ 50 ms | `results/bench_report.md` |
+| Is it fast enough to use? | p95 latency | — | ≤ 50 ms | `results/bench.md` |
 | Can anyone verify a claim? | citation coverage | none | 100% of non-refused answers | contract test |
 | Does it stay inside a tenant? | leak count | — | 0 | probe suite |
 | Is quality maintained over time? | CI gate | — | blocks >2-pt regression | CI log |
