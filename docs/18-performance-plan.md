@@ -430,13 +430,36 @@ slower — 723 rps against 832-862, ingest p95 41.89 against 31.9 — and the co
 433,836 requests, 0.0002 ms per request, which cannot move a percentile. The nine arms already
 recorded this desktop moving an arm that far on identical code (the control went 21.48 -> 29.45
 between rounds). So what this soak confirms is the mechanism: an ingest served for ten minutes with
-no failure, no shed, and every extent on its own thread. It does **not** claim the tail did not move
-- one session cannot, and the report says so.
+no failure, no shed, and every extent on its own thread. It did not claim the tail had moved, because
+one session cannot — so it was run a second time.
 
-**What it does not settle:** `results/scale.md` measured the append at 453 ms at 10k chunks on the
-in-place version. The copy adds O(chunks) pointer moves and a second matrix allocation rather than
-re-tokenisation, but it has not been re-measured at 10k. And the memory cost is real: for the moment
-a growth is in flight the process holds two structures (L23).
+**Second session — the tail was the host.** `results/soak-writer-cow-r2.md` repeats the identical
+command on the identical code: **514,402 requests, 0 shed, 0 failures**, p50 9.78 ms, **p95
+23.76 ms**, p99 33.52 ms, **857.4 rps**; ingest p95 31.14 ms with 0 errors; 592 reload checks, **29
+of them doing the work**, 1 thread, no errors. 23.76 ms sits *below* all three pre-M32 interleaved rounds
+(24.21, 25.12, 24.80) and 5.3 ms under the first M32 run, so the +4.2 ms was the host: the same code
+read 29.04 and 23.76 ms in two sessions, and the nine-arm session had already recorded this desktop
+moving one arm from 21.48 to 29.45 ms on identical code. Nothing in the copy was changed between the
+two runs — the diff is empty — which is what makes the pair an attribution rather than a hope.
+
+**Re-measured — the 10k append, on the copy.** `results/scale.md` was re-run at `b54ea5d` twice:
+rebuild **11,311 ms** and **16,800 ms**, append **575 ms** and **1,469 ms**. The first run of the two
+had every column 1.3-1.5x slower (cold start 13.4 s, warm p50 38.10 ms), so the like-for-like pair
+is the second, whose rebuild column landed where `v1.10.0` had it (11,311 against 11,228 ms). Read
+inside one run — the two numbers measured in the same process on the same host — the append is
+**19.7x cheaper than the rebuild** (575 against 11,311 ms), and 11.4x in the slower run (1,469
+against 16,800 ms). Against the in-place append at the same rebuild cost (453 ms / 11,228 ms,
+24.8x) the copy costs about **+27%** on the append: `np.vstack` reallocates the matrix rather than
+extending it, and the postings dict and the lists the new chunks touch are copied. That is the price
+of the race M32 closed, and it leaves the append an order of magnitude below the rebuild it avoids.
+The other columns moved with the session (cold start 12.9 s against 10.9 s, warm p50 35.14 against
+27.49 ms), so no change in query cost is claimed: query cost is the same code, a slower host.
+
+**What it does not settle:** the memory cost is real — for the moment a growth is in flight the
+process holds two structures, a second chunk/token list and a second matrix (L23). And the append at
+10k chunks is now known to 575-1,469 ms across two sessions, a spread wider than the copy's own
++27%, so the ratio to the rebuild measured in the same run is the number to trust and the
+milliseconds are not.
 
 ---
 

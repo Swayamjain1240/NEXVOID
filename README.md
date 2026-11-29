@@ -248,11 +248,11 @@ An ingest no longer drops the tenant view. New chunks are appended — BM25 post
 
 | chunks | cold start | warm query p50 | rebuild | append 5 documents |
 |---|---:|---:|---:|---:|
-| 34 | 36.5 ms | 0.06 ms | 35.6 ms | 15.5 ms |
-| 1,053 | 1,439 ms | 2.82 ms | 1,357 ms | 43.6 ms |
-| 10,053 | 10,907 ms | 27.49 ms | 11,228 ms | 453 ms |
+| 34 | 47.8 ms | 0.17 ms | 60.0 ms | 27.1 ms |
+| 1,053 | 1,179 ms | 2.40 ms | 1,307 ms | 84.0 ms |
+| 10,053 | 12,937 ms | 35.14 ms | 11,311 ms | 575 ms |
 
-At 10k chunks an append costs **453 ms against an 11,228 ms rebuild (25×)**, and a warm query 27.49 ms — close to linear in the corpus, which is the arithmetic an ANN index would have to beat and does not at these NFRs. Cold start is the expensive number and is paid once per process. The 1k and 10k levels are generated text: a cost measurement, not a quality claim. Full report: `results/scale.md`.
+At 10k chunks an append costs **575 ms against the 11,311 ms rebuild measured beside it in the same run (19.7×)**, and a warm query 35.14 ms — close to linear in the corpus, which is the arithmetic an ANN index would have to beat and does not at these NFRs. Read the ratio, not the milliseconds: this session ran 20–30% slower than the `v1.10.0` one (cold start 12.9 s against 10.9 s), and the growth that writes a new view instead of extending the old one costs about +27% on the append (453 → 575 ms against a rebuild that landed within 1%), which is still one order of magnitude below the rebuild it avoids. Cold start is the expensive number and is paid once per process. The 1k and 10k levels are generated text: a cost measurement, not a quality claim. Full report: `results/scale.md`.
 
 ---
 
