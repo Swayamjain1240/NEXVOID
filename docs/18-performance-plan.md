@@ -455,11 +455,40 @@ of the race M32 closed, and it leaves the append an order of magnitude below the
 The other columns moved with the session (cold start 12.9 s against 10.9 s, warm p50 35.14 against
 27.49 ms), so no change in query cost is claimed: query cost is the same code, a slower host.
 
+**Measured — the nine arms, on the shipped index.** The nine rotated arms were measured on pre-M32
+code, so the split verdict described an index that no longer ships. `results/soak-interleaved-cow.md`
+repeats the same rotation on `e660aa6` — 600 s per arm, r1 writer / control / pre-grown, r2 control /
+pre-grown / writer, r3 pre-grown / writer / control — under new stems, so
+`results/soak-interleaved.md` is left standing for comparison:
+
+| arm | what changes under the run | p95 median | range | rps median | pre-M32 median |
+|---|---|---:|---|---:|---:|
+| control | writes into a tenant nobody reads | 22.47 | 21.67-26.72 | 909.3 | 22.93 |
+| writer | the same writes into the served tenant, 18 -> 48 documents | 24.14 | 23.73-30.08 | 844.6 | 24.80 |
+| pre-grown | 48 documents held still, nothing else running | 30.33 | 24.61-33.20 | 680.0 | 33.12 |
+
+**The split is dropped again, and one claim narrows with it.** The medians order as the model expects
+— **+1.67 ms** for writing beside the service, **+6.19 ms** more for the larger view under load — but
+the ranges overlap: the control's second round (26.72) covers the writer's median, and the writer's
+second round (30.08) covers the pre-grown median. The verdict therefore holds on the code that ships,
+not only on the code it replaced. What did not survive the move is the pre-M32 report's one
+separated pair: there the writer's whole range lay 1.05 ms below the pre-grown arm's, and here
+pre-grown's third round came in at **24.61 ms**, under the writer's median, so no pair separates by
+range and the view-size term is a median ordering (30.33 against 24.14) rather than a separation.
+That gap is recorded as that session's arrangement, not a property of the index. The throughput
+ordering did reproduce — control 909.3 > writer 844.6 > pre-grown 680.0 rps median, and inside
+every round (909.3/854.2/680.0, 770.6/692.5/630.0, 936.4/844.6/823.7) — which is the shape a
+per-request cost makes and a slow host patch does not. No median sits above its pre-M32 counterpart
+(22.93 → 22.47, 24.80 → 24.14, 33.12 → 30.33), so the copy did not raise the bracket it entered.
+
 **What it does not settle:** the memory cost is real — for the moment a growth is in flight the
 process holds two structures, a second chunk/token list and a second matrix (L23). And the append at
 10k chunks is now known to 575-1,469 ms across two sessions, a spread wider than the copy's own
 +27%, so the ratio to the rebuild measured in the same run is the number to trust and the
-milliseconds are not.
+milliseconds are not. The split stays unsettled for the same reason on the shipped index: nine more
+runs put the writing term between +1.67 and +6.19 ms of median with every range overlapping, so
+writing beside the service is still under 2 ms and still inside this desktop's own movement (L13,
+L19).
 
 ---
 

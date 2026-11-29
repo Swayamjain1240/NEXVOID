@@ -845,26 +845,30 @@ def notes_for_soak(row: dict, bench_p95: float | None) -> list[str]:
 INTERLEAVED_ARMS = ("control", "writer", "pregrown")
 
 
-def _interleaved() -> dict[str, list[dict]]:
-    """Every repeated arm, newest stem order, keyed by arm."""
+def _interleaved(stem: str = "interleaved") -> dict[str, list[dict]]:
+    """Every repeated arm for one summary stem, in round order, keyed by arm."""
     arms: dict[str, list[dict]] = {arm: [] for arm in INTERLEAVED_ARMS}
-    for path in sorted(RESULTS.glob("soak-*-interleaved-r*.json")):
+    for path in sorted(RESULTS.glob(f"soak-*-{stem}-r*.json")):
         for arm in INTERLEAVED_ARMS:
-            prefix = f"soak-{arm}-interleaved-r"
+            prefix = f"soak-{arm}-{stem}-r"
             if path.stem.startswith(prefix):
                 arms[arm].append(json.loads(path.read_text(encoding="utf-8"))["row"])
     return arms
 
 
-def interleave_summary() -> int:
+def interleave_summary(stem: str = "interleaved") -> int:
     """M31: repeated, rotated arms as a median with a range, instead of one session each.
 
     The rule is fixed before the numbers are in, so the result cannot pick its own test: the
     writing/view-size split is measurable when the arms order as control < writer < pre-grown
     *and* their [min, max] ranges do not overlap. Anything less is reported as unresolved and
     the split is dropped rather than quoted with a range that covers the difference.
+
+    `stem` selects which set of arms is summarised - `soak-<arm>-<stem>-r<N>.json` - and names
+    the report `soak-<stem>.md`, so a repeat on changed code is a new report rather than an
+    overwrite of the one it is compared with.
     """
-    arms = _interleaved()
+    arms = _interleaved(stem)
     if any(not runs for runs in arms.values()):
         missing = [arm for arm, runs in arms.items() if not runs]
         raise SystemExit(f"no interleaved runs for: {', '.join(missing)}")
@@ -874,11 +878,18 @@ def interleave_summary() -> int:
         None,
     )
     short = entry["p95_ms"] if entry else None
+    title = (
+        "# The three arms, repeated and rotated (M31)"
+        if stem == "interleaved"
+        else f"# The three arms, repeated and rotated on the shipped index ({stem})"
+    )
+    command = "python -m bench.sweep --interleave-summary" + (
+        "" if stem == "interleaved" else f" {stem}"
+    )
     lines = [
-        "# The three arms, repeated and rotated (M31)",
+        title,
         "",
-        "Command: `python -m bench.sweep --interleave-summary` · commit "
-        f"`{provenance()['commit']}`",
+        f"Command: `{command}` · commit `{provenance()['commit']}`",
         "",
         "One 10-minute session per arm could not separate a 2-3 ms split from a 6.5 ms session "
         "shift (M30). Each round here runs all three arms back to back in a rotated order, so a "
@@ -974,15 +985,16 @@ def interleave_summary() -> int:
             "the three-term verdict above stands.",
         ]
     files = {
+        "stem": stem,
         "provenance": provenance(),
         "short_curve_p95": short,
         "arms": summary,
         "ordered": ordered,
         "ranges_apart": apart,
     }
-    (RESULTS / "soak-interleaved.json").write_text(json.dumps(files, indent=2), encoding="utf-8")
-    (RESULTS / "soak-interleaved.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("written: results/soak-interleaved.md")
+    (RESULTS / f"soak-{stem}.json").write_text(json.dumps(files, indent=2), encoding="utf-8")
+    (RESULTS / f"soak-{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"written: results/soak-{stem}.md")
     return 0
 
 
@@ -1038,9 +1050,13 @@ def main() -> int:
     parser.add_argument("--label", default="", help="one-line qualifier for the report title")
     parser.add_argument(
         "--interleave-summary",
-        action="store_true",
-        help="summarise the repeated arms (results/soak-<arm>-interleaved-r<N>) as medians with "
-        "ranges, and say whether the writing/view-size split is measurable",
+        nargs="?",
+        const="interleaved",
+        default=None,
+        metavar="STEM",
+        help="summarise the repeated arms (results/soak-<arm>-<STEM>-r<N>) as medians with "
+        "ranges, and say whether the writing/view-size split is measurable; STEM defaults to "
+        "interleaved",
     )
     args = parser.parse_args()
 
@@ -1055,7 +1071,7 @@ def main() -> int:
         raise SystemExit("--writer-tenant needs --writer-seconds: there is no writer to place")
 
     if args.interleave_summary:
-        return interleave_summary()
+        return interleave_summary(args.interleave_summary)
     if args.render_existing:
         stem = args.render_existing
         path = RESULTS / f"{stem}.json"
