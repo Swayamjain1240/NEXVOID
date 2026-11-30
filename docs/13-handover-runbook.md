@@ -57,6 +57,8 @@ repository is not reproducible, this receipt is the answer.
 | the three soak arms repeated and rotated, nine runs of ten minutes (control 22.93, writer 24.80, pre-grown 33.12 ms median; the split is dropped, the view-size term alone is separated) | `results/soak-interleaved.md` |
 | copy-on-write growth: the checker builds a new view and the index swaps it, so a reader never iterates a list being extended (2.36 ms median per extend at 34->64 chunks; two ten-minute writer soaks on the final code, 0 shed and 0 failures in both, 29 extents on the thread, p95 29.04 then 23.76 ms — the first session's tail was the host, not the copy) | `results/soak-writer-cow.md`, `results/soak-writer-cow-r2.md`, `src/atlas/retrieval/grow.py` |
 | the nine rotated soak arms re-run on the shipped index, under new stems so the pre-M32 report stands (control 22.47, writer 24.14, pre-grown 30.33 ms median, every range overlapping; the split is dropped again, and the earlier pairwise gap between writer and pre-grown did not reproduce) | `results/soak-interleaved-cow.md` |
+| what a copy-on-write grow costs in memory at 10k chunks: 39.5 MB held for a 510 ms median — the 39.3 MB vector matrix itself — released inside the round; the first grow leaves 19.8 MB (warm-up), later rounds 0.3-1.7 MB | `results/memory.md` |
+| resident memory under load: 10 minutes at 10 users through a live ingest, serving process 38.7 → 49.9 MB (+22.6 KB per 1,000 requests), 0 shed, 0 failures | `results/soak-writer-mem.md` |
 | answer selection: topic-list answers 8 → 0, top-1 from the right document 20/24 · 12/12 · 11/12 | `results/answer_selection.md` |
 | fusion depth: offline hybrid 0.88 → 0.92 (NFR-04 met), and the FR-11 counterfactual | `results/fusion.md` |
 | phrase-level novelty on a fresh v4 set: refused, it also refuses answerable questions | `results/phrase.md` |
@@ -147,9 +149,9 @@ answered. A bad numeric value in any of the variables above refuses to start, na
 
 ## 5. What is left, and what it would cost
 
-`docs/18-performance-plan.md` ends at **M32**: every phase it lists has shipped and its definition of
-done is met, most recently by the nine arms that measure the shipped index
-(`results/soak-interleaved-cow.md`). **Nothing in the table below is a committed phase** — these are
+`docs/18-performance-plan.md` ends at **M33**: every phase it lists has shipped and its definition of
+done is met, most recently by the memory sampling that gave the leak sentence a reading and the
+copy a price (`results/memory.md`, `results/soak-writer-mem.md`). **Nothing in the table below is a committed phase** — these are
 the open items from §3 and §4, with the effort the plan documents already carry, listed so the
 remainder can be priced instead of inferred from the limitations register.
 
@@ -161,7 +163,7 @@ remainder can be priced instead of inferred from the limitations register.
 | Auth, backup, retention, deployment | L14: no TLS or proxy in the measured path, and the API is not deployed | 8 h | `docs/09` §4 "ops 8 h" |
 | Reranker retrained on a larger labelled split (FR-11) | M8's pointwise and pairwise fits both reached 0.90 against dense-only 1.00 on 10 held-out questions, so the blend still ships | 8 h plus an appended golden set | `docs/09` §4 "reranker 8 h" |
 | Incremental revise and delete, without a rebuild | L21: an append costs 575 ms against an 11,311 ms rebuild, but a revised document or a deletion still rebuilds | no estimate in the repo | — |
-| A copy that shares the vector rows instead of `np.vstack` | L23: named as the follow-up, conditional on the copy showing in a p95 — the nine M32 arms did not show it | not scheduled | — |
+| A copy that shares the vector rows instead of `np.vstack` | L23: the follow-up, conditional on the copy showing in a p95 — the nine M32 arms did not show it — and now priced: 39.5 MB held for one grow at 10k chunks, 8% of the process | not scheduled | — |
 
 The four sourced stage-2 items total **42 h**: 10-12 focused sessions, or roughly three part-time
 weeks at the 3-4 h/day rate in `docs/09` §6, with the reranker retry and the two conditional items

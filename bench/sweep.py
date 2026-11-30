@@ -60,6 +60,7 @@ if str(_SRC) not in sys.path:
 from atlas.config import SETTINGS  # noqa: E402
 from atlas.server import ServerState, make_server  # noqa: E402
 from atlas.store import Store  # noqa: E402
+from bench.vitals import MemSampler  # noqa: E402
 from eval.latency import percentile  # noqa: E402
 from eval.run_eval import CORPUS, RESULTS, load_questions, provenance  # noqa: E402
 
@@ -294,6 +295,10 @@ def soak(questions: list[str], db: Path, *, seconds: float, users: int = 10,
     stop = threading.Event()
     written: dict = {}
     writer: threading.Thread | None = None
+    # M33: resident memory sampled through the run. The reports said "a leak would show here as
+    # growth" while reading only latency; this is the reading that sentence was missing. The
+    # sampler lives in the serving process, which is the one a leak would be in.
+    sampler = MemSampler()
     try:
         if writer_seconds > 0:
             writer = threading.Thread(
@@ -301,9 +306,20 @@ def soak(questions: list[str], db: Path, *, seconds: float, users: int = 10,
                 daemon=True,
             )
             writer.start()
+        sampler.start()
+        if seconds:
+            # M33: sample the serving window, not the harness. `run_load` pulls every client's
+            # latency samples into *this* process as its clients hand them over at the deadline -
+            # half a million floats for a ten-minute run - which reads as tens of MB at the last
+            # moment and would look like a leak under load. The timer closes the window two
+            # seconds *before* that deadline, and `span_s` in the report says where it closed.
+            stopper = threading.Timer(max(seconds - 2.0, 1.0), sampler.stop)
+            stopper.daemon = True
+            stopper.start()
         row = run_load(f"http://127.0.0.1:{port}", questions, users=users,
                        seconds=seconds, token=token, think_seconds=think_seconds)
     finally:
+        sampler.stop()
         stop.set()
         if writer is not None:
             writer.join(timeout=30.0)
@@ -312,6 +328,7 @@ def soak(questions: list[str], db: Path, *, seconds: float, users: int = 10,
         state.close()  # M31: stop the per-tenant checkers before their store goes away
     row["duration_seconds"] = seconds
     row["error_rate"] = round(row["failures"] / row["requests"], 6) if row["requests"] else 0.0
+    row["memory"] = sampler.summary()
     # M29/M30: the reload path's own reading, taken from the process that paid for it
     row["reload"] = state.reload_stats()
     # M31: on its own thread the check costs the request path nothing, so a per-request share
@@ -489,6 +506,12 @@ def write_soak(row: dict, payload: dict, *, stem: str = "") -> None:
                 )
             )
             + " ms |",
+        ]),
+        # M33: the process's own resident set, sampled through the run rather than reasoned about.
+        *([] if not row.get("memory", {}).get("samples") else [
+            f"| process RSS | {row['memory']['start_mb']:.1f} -> {row['memory']['end_mb']:.1f} MB "
+            f"(min {row['memory']['min_mb']:.1f}, max {row['memory']['max_mb']:.1f}, "
+            f"{row['memory']['samples']} samples) |",
         ]),
         *([] if not row.get("writer_seconds") else [
             f"| concurrent writer | one document every {row['writer_seconds']:.0f} s, into "
@@ -714,6 +737,58 @@ def ingest_split_lines(row: dict) -> list[str]:
     ]
 
 
+def _memory_note(row: dict) -> list[str]:
+    """M33: the leak sentence needs a memory reading, not only a latency one."""
+    memory = row.get("memory") or {}
+    if not memory.get("samples"):
+        return [
+            "- Resident memory was not sampled in this run (the sampler landed in M33), so this "
+            "report says nothing about leaks; `results/memory.md` measures what a growth allocates."
+        ]
+    requests = row["requests"]
+    growth = memory["growth_mb"]
+    per_thousand = growth * 1024 * 1000 / requests if requests else 0.0
+    minute = memory.get("per_minute_mb") or []
+    series = ", ".join(f"{value:.1f}" for value in minute)
+    head = (
+        f"- **Resident memory over the run**: {memory['start_mb']:.1f} -> "
+        f"{memory['end_mb']:.1f} MB ({growth:+.1f} MB), min {memory['min_mb']:.1f}, max "
+        f"{memory['max_mb']:.1f}, {memory['samples']} samples every {memory['interval_s']:.2f} s "
+        f"inside the serving process - the one a leak would be in, and the one that answered "
+        f"every request above. Per minute, MB: {series}."
+    )
+    tail = minute[-1] - minute[-2] if len(minute) >= 2 else 0.0
+    if abs(growth) <= 2.0:
+        reading = (
+            f" That is flat: {per_thousand:+.2f} KB per 1,000 requests, and a leak of one "
+            f"kilobyte per request would have added {requests / (1024 * 1024):.1f} GB, so this "
+            "run rules that class out rather than merely failing to find it."
+        )
+    elif abs(tail) <= 1.0:
+        reading = (
+            f" The set climbed {growth:+.1f} MB over the run ({per_thousand:+.1f} KB per 1,000 "
+            f"requests) and the last minute moved {tail:+.1f} MB: it flattens at the end of a "
+            "rise that runs through most of the window, so that is not a plateau. The climb is "
+            "not attributed to a component here - one session on one desktop cannot separate it "
+            "from allocator retention (L13) - and what the run does rule out is the class the "
+            f"request count exposes: a kilobyte per request would have added "
+            f"{requests / (1024 * 1024):.1f} GB against these {growth:+.1f} MB."
+        )
+    else:
+        reading = (
+            f" The set had not levelled: the last minute alone moved {tail:+.1f} MB, so this run "
+            f"shows growth at {per_thousand:+.2f} KB per 1,000 requests rather than ruling it "
+            "out. That is a finding stated and not explained here - L23 records what is known "
+            "about it, and `results/memory.md` prices the copy separately."
+        )
+    return [
+        head + reading,
+        "- The memory the corpus growth itself allocates is measured separately, in "
+        "`results/memory.md`, because a copy-on-write grow holds two views for the length of the "
+        "grow and that peak is too short for a half-second sampler to see.",
+    ]
+
+
 def notes_for_soak(row: dict, bench_p95: float | None) -> list[str]:
     writer_notes: list[str] = []
     if row.get("writer_seconds"):
@@ -813,6 +888,7 @@ def notes_for_soak(row: dict, bench_p95: float | None) -> list[str]:
     return writer_notes + [
         f"- p95 after {row['duration_seconds'] / 60:.0f} minutes: {row['p95_ms']:.2f} ms, "
         f"{drift}. A leak or an unbounded cache would show here as growth.",
+        *_memory_note(row),
         reload_line,
         verdict_note,
         (

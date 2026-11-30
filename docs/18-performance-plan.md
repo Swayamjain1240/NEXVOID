@@ -492,6 +492,57 @@ L19).
 
 ---
 
+## M33 — Memory, measured: the copy's price, and a soak that reads RSS
+
+**Why:** every soak report said "a leak or an unbounded cache would show here as growth" having
+measured only latency, and L23 called the copy-on-write growth's memory "the cost that is left"
+with no number behind it. A memory claim with no reading is the one kind of number this project
+does not carry.
+
+**Changes**
+
+- `bench/vitals.py`: `rss_bytes()` reads the working set through PSAPI's `GetProcessMemoryInfo` on
+  Windows and `/proc/self/statm` elsewhere, both through `ctypes`, so the dependency budget stays
+  at numpy; `MemSampler` samples it every 0.5 s and reports start, end, min, max, growth and a
+  per-minute series.
+- `bench/sweep.py`: `soak()` samples RSS through the load, records `row["memory"]`, prints a
+  `process RSS` row in the report, and `_memory_note()` reads the series as flat, flattening or
+  still growing instead of asserting one.
+- `bench/memory.py`: 10k chunks, ten grows of five generated documents, three readings per round —
+  before the grow, while the old view is still referenced, and after dropping it and collecting.
+  Writes `results/memory.md`.
+
+**Measured — what the copy costs.** At 10k chunks the second structure is **39.5 MB** and the
+vector matrix being copied is **39.3 MB**: the copy *is* the matrix, and the second chunk list,
+token list, idf dict and postings dict come to under 0.1 MB between them, below what these
+readings resolve. It is held for one grow — **median 510 ms, max 769 ms** over ten rounds — and
+released inside the round: RSS 494.2 -> 553.3 -> 514.0 MB. The first grow leaves **+19.8 MB**
+behind because it also builds the caches and ranker features the later rounds reuse; rounds 2-10
+leave +0.3 to +1.7 MB, which is 15 new chunks and allocator retention. Across ten rounds and 150
+chunks the set moved 494.2 -> 520.8 MB, so nothing accumulates per grow. At this size the copy is
+**8% of a 494 MB process**, and that is the figure that transfers least: the matrix scales with
+chunks x dimensions while the rest of the set does not, so the share falls as the corpus grows.
+
+**Measured — under load.** `results/soak-writer-mem.md` is the writer soak with the sampler on: 10
+minutes at 10 users, **507,024 requests, 0 shed, 0 failures**, p50 9.76 ms, **p95 24.46 ms**, p99
+34.76, 845.0 rps; 30 appends into the served tenant at an ingest p95 of 23.17 ms with 0 errors; the
+check on its own thread, 592 calls for 1,870.11 ms, 0.0 ms per request. The serving process's
+resident set went **38.7 -> 49.9 MB** over 597.5 s in 1,170 samples — per minute 43.8, 44.8, 45.2,
+45.8, 46.3, 47.2, 47.9, 48.9, 49.6, 49.8, i.e. **+11.2 MB, or +22.6 KB per 1,000 requests**.
+
+**What the reading is, and is not.** It is the server's process: the load generator's clients are
+child processes (the reason M24 exists), so their bookkeeping is not in this number. But `run_load`
+pulls half a million client floats into this process as they finish, and the first attempt read
+38.3 -> 75.1 MB because the window was still open when they arrived — the final bucket was the
+harness, not a leak. The window now closes two seconds before the deadline and `span_s` records
+where it closed. The +11.2 MB left is the server's own, and it is still not attributed to a
+component: one monotonically rising series on one desktop, with allocator retention not excluded
+(L13). What it rules out is the class a request count exposes — a kilobyte per request would have
+added 0.5 GB — and what a 0.5 s sampler cannot see is a peak, which is why the grow was bracketed
+by readings taken around it instead.
+
+---
+
 ## Ordering rationale
 
 | phase | what it buys | why it cannot move later |
@@ -505,6 +556,7 @@ L19).
 | M28 | instruments: a refusal rate with an interval, and a soak that ingests | it adds no work to the request path, but every later claim about either is measured with it |
 | M31 | the ingest check off the request path, and a verdict on the split | it changes who pays for the check, so it has to land before the nine arms measure the code that ships |
 | M32 | a growth that cannot be seen half-applied | M31 put the growth on a thread; the copy has to land before an ingest under load can be trusted |
+| M33 | a leak has a reading, and the copy has a price | L23's last open item was a memory claim nobody had measured; the sampler has to exist before any later claim about memory can be made |
 
 ## What this plan deliberately does not include
 
