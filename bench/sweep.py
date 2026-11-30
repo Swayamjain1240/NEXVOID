@@ -147,8 +147,14 @@ def _worker(host: str, port: int, questions: list[str], token: str, index: int,
 
 
 def run_load(base_url: str, questions: list[str], *, users: int, per_user: int = 0,
-             seconds: float = 0.0, token: str = "", think_seconds: float = 0.0) -> dict:
-    """Launch `users` client processes and aggregate their readings."""
+             seconds: float = 0.0, token: str = "", think_seconds: float = 0.0,
+             return_values: bool = False) -> dict:
+    """Launch `users` client processes and aggregate their readings.
+
+    `return_values` hands the per-request latencies back as well, which only `bench.noise`
+    needs: it resamples them. Every report that quotes a p95 still takes the aggregate, so the
+    half-million floats cannot end up in a committed row.
+    """
     host, port_text = base_url.replace("http://", "").rsplit(":", 1)
     deadline = time.time() + seconds if seconds else 0.0
     queue: multiprocessing.Queue = multiprocessing.Queue()
@@ -172,7 +178,7 @@ def run_load(base_url: str, questions: list[str], *, users: int, per_user: int =
     failures = sum(count for _, count, _, _ in collected)
     shed = sum(count for _, _, count, _ in collected)
     total = len(values) + shed + failures
-    return {
+    row = {
         "users": users,
         "requests": total,
         "served": len(values),
@@ -186,6 +192,9 @@ def run_load(base_url: str, questions: list[str], *, users: int, per_user: int =
         "shed_p95_ms": round(percentile(shed_values, 95.0), 3) if shed_values else 0.0,
         "rps": round(len(values) / wall, 1) if wall > 0 else 0.0,
     }
+    if return_values:
+        row["values"] = values
+    return row
 
 
 def sweep(questions: list[str], db: Path, *, levels: tuple[int, ...], per_user: int,

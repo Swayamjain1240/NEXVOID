@@ -1,0 +1,161 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "5652309",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "protocol": {
+    "repeats": 5,
+    "seconds": 300.0,
+    "users": 10,
+    "arm": "control",
+    "cache": "off",
+    "think_ms": 0
+  },
+  "runs": [
+    {
+      "requests": 293559,
+      "served": 293559,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 8.867,
+      "p95_ms": 22.066,
+      "p99_ms": 30.049,
+      "rps": 978.4,
+      "samples": 293559,
+      "bootstrap": [
+        21.925,
+        22.084,
+        22.247
+      ]
+    },
+    {
+      "requests": 289169,
+      "served": 289169,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.018,
+      "p95_ms": 22.415,
+      "p99_ms": 30.336,
+      "rps": 963.7,
+      "samples": 289169,
+      "bootstrap": [
+        22.382,
+        22.519,
+        22.65
+      ]
+    },
+    {
+      "requests": 288350,
+      "served": 288350,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.057,
+      "p95_ms": 22.436,
+      "p99_ms": 30.499,
+      "rps": 961.0,
+      "samples": 288350,
+      "bootstrap": [
+        22.352,
+        22.485,
+        22.626
+      ]
+    },
+    {
+      "requests": 285453,
+      "served": 285453,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.177,
+      "p95_ms": 22.52,
+      "p99_ms": 30.5,
+      "rps": 951.4,
+      "samples": 285453,
+      "bootstrap": [
+        22.443,
+        22.58,
+        22.716
+      ]
+    },
+    {
+      "requests": 281662,
+      "served": 281662,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.271,
+      "p95_ms": 22.842,
+      "p99_ms": 31.217,
+      "rps": 938.8,
+      "samples": 281662,
+      "bootstrap": [
+        22.747,
+        22.872,
+        22.992
+      ]
+    }
+  ],
+  "stats": {
+    "runs": 5,
+    "median": 22.436,
+    "sd": 0.277,
+    "min": 22.066,
+    "max": 22.842,
+    "range": 0.776,
+    "session_ci": [
+      22.066,
+      22.842
+    ],
+    "rps": [
+      978.4,
+      963.7,
+      961.0,
+      951.4,
+      938.8
+    ],
+    "bootstrap_width": 0.276,
+    "range_over_width": 2.81
+  },
+  "mde": {
+    "k3": [
+      0.628,
+      0.841
+    ],
+    "k5": [
+      0.404,
+      0.56
+    ],
+    "k7": [
+      0.323,
+      0.452
+    ]
+  },
+  "committed": {
+    "pooled_sd": 3.611,
+    "mde3": 8.19,
+    "rows": [
+      {
+        "comparison": "writer - control (10 min, 3 rounds each)",
+        "delta": 1.67,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md"
+      },
+      {
+        "comparison": "pregrown - control (10 min, 3 rounds each)",
+        "delta": 7.86,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md"
+      },
+      {
+        "comparison": "pregrown - writer (10 min, 3 rounds each)",
+        "delta": 6.19,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md"
+      }
+    ]
+  }
+}

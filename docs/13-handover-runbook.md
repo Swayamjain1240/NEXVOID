@@ -59,6 +59,7 @@ repository is not reproducible, this receipt is the answer.
 | the nine rotated soak arms re-run on the shipped index, under new stems so the pre-M32 report stands (control 22.47, writer 24.14, pre-grown 30.33 ms median, every range overlapping; the split is dropped again, and the earlier pairwise gap between writer and pre-grown did not reproduce) | `results/soak-interleaved-cow.md` |
 | what a copy-on-write grow costs in memory at 10k chunks: 39.5 MB held for a 510 ms median — the 39.3 MB vector matrix itself — released inside the round; the first grow leaves 19.8 MB (warm-up), later rounds 0.3-1.7 MB | `results/memory.md` |
 | resident memory under load: 10 minutes at 10 users through a live ingest, serving process 38.7 → 49.9 MB (+22.6 KB per 1,000 requests), 0 shed, 0 failures | `results/soak-writer-mem.md` |
+| the smallest p95 difference this machine resolves: five 5-minute repeats of one arm read 22.07-22.84 ms (sd 0.28, floor 0.40 ms at 5 runs), while the nine 10-minute arms need 8.19 ms at 3 rounds — which is why the writer/view-size split was dropped, its pairs being 1.67-7.86 ms | `results/noise-floor.md` |
 | answer selection: topic-list answers 8 → 0, top-1 from the right document 20/24 · 12/12 · 11/12 | `results/answer_selection.md` |
 | fusion depth: offline hybrid 0.88 → 0.92 (NFR-04 met), and the FR-11 counterfactual | `results/fusion.md` |
 | phrase-level novelty on a fresh v4 set: refused, it also refuses answerable questions | `results/phrase.md` |
@@ -149,9 +150,10 @@ answered. A bad numeric value in any of the variables above refuses to start, na
 
 ## 5. What is left, and what it would cost
 
-`docs/18-performance-plan.md` ends at **M33**: every phase it lists has shipped and its definition of
-done is met, most recently by the memory sampling that gave the leak sentence a reading and the
-copy a price (`results/memory.md`, `results/soak-writer-mem.md`). **Nothing in the table below is a committed phase** — these are
+`docs/18-performance-plan.md` ends at **M34**: every phase it lists has shipped and its definition of
+done is met, most recently by the memory sampling that gave the leak sentence a reading and the copy
+a price (`results/memory.md`, `results/soak-writer-mem.md`) and by the noise floor that says which
+p95 differences this machine can call at all (`results/noise-floor.md`). **Nothing in the table below is a committed phase** — these are
 the open items from §3 and §4, with the effort the plan documents already carry, listed so the
 remainder can be priced instead of inferred from the limitations register.
 

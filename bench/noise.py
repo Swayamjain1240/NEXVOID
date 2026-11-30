@@ -1,0 +1,380 @@
+"""The noise floor (M34): how large a p95 difference this machine can resolve.
+
+Every comparison in `results/` is one run of each arm, and two of them have already been taken
+back: the writer/pre-grown split did not reproduce in `results/soak-interleaved-cow.md`, and a
+second session shed 219 of 5,000 requests where the canonical run shed none. Those are not bad
+luck, they are the size of the thing being measured. This script measures that size directly:
+the *same* arm, repeated, with the same server, the same clients and the same corpus, so that
+everything that moves between the repeats is the host, not the code.
+
+Two intervals are reported, because they answer different questions and only one of them is
+safe to quote:
+
+* a bootstrap over the requests inside a run - the sampling error of a p95 estimated from
+  ~500,000 autocorrelated samples. It comes out in hundredths of a millisecond, which is
+  precisely why it is misleading: it says nothing about whether the run would read the same
+  tomorrow, and the request series is not independent draws.
+* the spread across the repeats - the reproducibility interval. This is the one a comparison
+  between two arms has to clear, and its width sets the smallest difference the protocol can
+  call.
+
+The floor is stated as a minimum detectable effect for k runs per arm, at 95% significance and
+at 80% power, so a future session can be planned instead of guessed: `--repeats` runs of
+`--seconds` long, and a difference below the printed number is not a finding.
+
+Run:  python -m bench.noise --repeats 5 --seconds 300     # -> results/noise-floor.*
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import statistics
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from bench.sweep import boot, build_database, run_load  # noqa: E402
+from eval.run_eval import RESULTS, load_questions, provenance  # noqa: E402
+
+SUBSAMPLE = 100_000  # requests per bootstrap replicate; more cannot move a p95
+RESAMPLES = 1_000
+
+# Student-t quantiles, two-sided 95% and one-sided 80%, by degrees of freedom. Hand-tabulated
+# because scipy is not a dependency and never will be for four constants.
+T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365,
+        8: 2.306, 9: 2.262, 10: 2.228, 12: 2.179, 14: 2.145, 16: 2.120, 20: 2.086}
+T80 = {1: 1.376, 2: 1.061, 3: 0.978, 4: 0.941, 5: 0.920, 6: 0.906, 7: 0.896,
+       8: 0.889, 9: 0.883, 10: 0.879, 12: 0.873, 14: 0.868, 16: 0.865, 20: 0.860}
+
+
+def _t(table: dict[int, float], df: int) -> float:
+    return table.get(df, table[max(table)])
+
+
+def bootstrap_p95(values: list[float], *, seed: int) -> tuple[float, float, float]:
+    """Sampling interval for one run's p95, by resampling its own requests.
+
+    A fixed subsample is drawn first so the resamples stay cheap: at 100,000 draws the interval
+    is already narrower than a tenth of a millisecond, i.e. far below anything the repeats show.
+    """
+    sample = np.asarray(values, dtype=float)
+    rng = np.random.default_rng(seed)
+    if len(sample) > SUBSAMPLE:
+        sample = rng.choice(sample, SUBSAMPLE, replace=False)
+    size = len(sample)
+    draws = [float(np.percentile(sample[rng.integers(0, size, size)], 95.0))
+             for _ in range(RESAMPLES)]
+    draws.sort()
+    return (statistics.fmean(draws), draws[int(0.025 * RESAMPLES)],
+            draws[int(0.975 * RESAMPLES) - 1])
+
+
+def bootstrap_session(values: list[float], *, seed: int = 7) -> tuple[float, float, float]:
+    """Reproducibility interval: resample the k per-run p95s, report the median and its 95% band.
+
+    Crude at k=5 and said to be crude in the report - it is a statement about these five
+    sessions, not a population of sessions this machine will ever have.
+    """
+    rng = np.random.default_rng(seed)
+    sample = np.asarray(values, dtype=float)
+    draws = sorted(float(np.median(rng.choice(sample, len(sample), replace=True)))
+                   for _ in range(RESAMPLES))
+    return (statistics.median(values), draws[int(0.025 * RESAMPLES)],
+            draws[int(0.975 * RESAMPLES) - 1])
+
+
+def resolve(sd: float, k: int) -> tuple[float, float]:
+    """Smallest p95 difference k runs per arm can call: at 95% significance, and at 80% power."""
+    df = 2 * k - 2
+    standard_error = sd * math.sqrt(2.0 / k)
+    return _t(T975, df) * standard_error, (_t(T975, df) + _t(T80, df)) * standard_error
+
+
+def _committed_runs(stem: str, arm: str) -> list[dict]:
+    rows = []
+    for path in sorted(RESULTS.glob(f"soak-{arm}-{stem}-r*.json")):
+        rows.append(json.loads(path.read_text(encoding="utf-8"))["row"])
+    return rows
+
+
+def _arm_stats(rows: list[dict]) -> dict:
+    p95 = [row["p95_ms"] for row in rows]
+    return {
+        "runs": len(p95),
+        "p95": p95,
+        "median": round(statistics.median(p95), 3),
+        "sd": round(statistics.stdev(p95), 3) if len(p95) > 1 else 0.0,
+        "min": min(p95),
+        "max": max(p95),
+    }
+
+
+def measure(*, repeats: int, seconds: float, users: int) -> tuple[list[dict], dict]:
+    """The same arm `repeats` times: fresh database, fresh process, same load."""
+    answerable, _ = load_questions()
+    questions = [row["query"] for row in answerable]
+    runs: list[dict] = []
+    for number in range(repeats):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "noise.db"
+            build_database(db)
+            server, port, state = boot(db)
+            try:
+                row = run_load(f"http://127.0.0.1:{port}", questions, users=users,
+                               seconds=seconds, return_values=True)
+            finally:
+                server.shutdown()
+                server.server_close()
+                state.close()
+        values = row.pop("values")
+        mean, low, high = bootstrap_p95(values, seed=number)
+        runs.append({
+            **{key: row[key] for key in
+               ("requests", "served", "shed", "failures", "p50_ms", "p95_ms", "p99_ms", "rps")},
+            "samples": len(values),
+            "bootstrap": [round(low, 3), round(mean, 3), round(high, 3)],
+        })
+        print(f"  run {number + 1}/{repeats}: p95 {row['p95_ms']:.2f} ms, p50 {row['p50_ms']:.2f}, "
+              f"{row['rps']:.1f} rps, {len(values)} answered, "
+              f"bootstrap [{low:.2f}, {high:.2f}]", file=sys.stderr)
+    p95 = [run["p95_ms"] for run in runs]
+    sd = statistics.stdev(p95) if len(p95) > 1 else 0.0
+    median, low, high = bootstrap_session(p95)
+    stats = {
+        "runs": len(runs),
+        "median": round(median, 3),
+        "sd": round(sd, 3),
+        "min": min(p95),
+        "max": max(p95),
+        "range": round(max(p95) - min(p95), 3),
+        "session_ci": [round(low, 3), round(high, 3)],
+        "rps": [run["rps"] for run in runs],
+    }
+    return runs, stats
+
+
+def comparison_table() -> list[dict]:
+    """The three committed arms, tested against the floor their own protocol had."""
+    arms = {arm: _arm_stats(_committed_runs("interleaved-cow", arm))
+            for arm in ("control", "writer", "pregrown")}
+    # Pooled within-arm spread of the nine 10-minute runs, the floor for a 3-run comparison.
+    pooled = math.sqrt(statistics.fmean([arms[arm]["sd"] ** 2 for arm in arms]))
+    mde3, _ = resolve(pooled, 3)
+    rows = []
+    for first, second in (("control", "writer"), ("control", "pregrown"), ("writer", "pregrown")):
+        delta = arms[second]["median"] - arms[first]["median"]
+        rows.append({
+            "comparison": f"{second} - {first} (10 min, 3 rounds each)",
+            "delta": round(delta, 2),
+            "mde": round(mde3, 2),
+            "separates": abs(delta) > mde3,
+            "source": "results/soak-interleaved-cow.md",
+        })
+    return rows
+
+
+def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -> None:
+    k = len(runs)
+    sd = stats["sd"]
+    mde1, power1 = resolve(sd, max(k, 2))
+    widths = [run["bootstrap"][2] - run["bootstrap"][0] for run in runs]
+    width = statistics.fmean(widths)
+    first, last = runs[0], runs[-1]
+    drift = (last["p95_ms"] - first["p95_ms"]) / max(k - 1, 1)
+    throughput_drop = (last["rps"] - first["rps"]) / first["rps"] * 100.0
+    ratio = stats["range"] / width if width else 0.0
+    if ratio >= 1.2:
+        compare = (
+            f"The repeats' spread ({stats['range']:.2f} ms) is {ratio:.1f}x that width, so "
+            "quoting the bootstrap would understate the noise by that factor."
+        )
+    else:
+        compare = (
+            f"The repeats' spread ({stats['range']:.2f} ms) is no wider than that: a short run's "
+            "interval is wide because it has few requests, not because it is honest about "
+            "drift. Neither interval is a floor at this length - the floor below uses the "
+            f"spread, and with only {k} runs it is a rough estimate in its own right."
+        )
+    lines = [
+        "# The noise floor (M34): the same soak, repeated, and the difference it can call",
+        "",
+        f"Command: `python -m bench.noise --repeats {k} --seconds {seconds:.0f} --users {users}` · "
+        f"commit `{provenance()['commit']}`",
+        "",
+        "The same arm, run repeatedly: control, 10 users, no think time (the saturation model), a "
+        "fresh database and a fresh server process per run, and the same 24 frozen questions "
+        "across the clients. Nothing varies between the runs except the host and its scheduler, "
+        "so whatever spread appears is the spread a comparison between two *different* arms has "
+        "to clear before it is a finding.",
+        "",
+        "## The repeats",
+        "",
+        "| run | requests | p50 ms | p95 ms | p99 ms | rps | 95% bootstrap CI for that run's p95 |",
+        "|---|---|---|---|---|---|---|",
+        *[
+            f"| {number + 1} | {run['requests']} | {run['p50_ms']:.2f} | {run['p95_ms']:.2f} | "
+            f"{run['p99_ms']:.2f} | {run['rps']:.1f} | "
+            f"[{run['bootstrap'][0]:.2f}, {run['bootstrap'][2]:.2f}] |"
+            for number, run in enumerate(runs)
+        ],
+        f"| **median** | | | **{stats['median']:.2f}** | | "
+        f"{statistics.median(stats['rps']):.1f} | |",
+        "",
+        f"Across the {k} runs the p95 reads **{stats['median']:.2f} ms** (median), "
+        f"**sd {sd:.2f} ms**, range **{stats['min']:.2f}-{stats['max']:.2f} ms** "
+        f"({stats['range']:.2f} ms wide), and a bootstrap over the {k} run values puts the "
+        f"median at **[{stats['session_ci'][0]:.2f}, {stats['session_ci'][1]:.2f}] ms**. Every run "
+        "answered "
+        "every request it sent: "
+        f"{min(run['failures'] for run in runs)} failures and "
+        f"{sum(run['shed'] for run in runs)} shed across the set. With k={k} a percentile band "
+        "over the run values can only return observed values, so that interval reads as the "
+        "min-max range: it is crude, and it is labelled crude rather than dressed up.",
+        "",
+        "## Drift inside one session",
+        "",
+        f"The repeats were not interchangeable draws. p95 rose from **{first['p95_ms']:.2f} ms** "
+        f"to **{last['p95_ms']:.2f} ms** across the {k} runs (**{drift:+.2f} ms per run**, "
+        f"monotone) while throughput fell from **{first['rps']:.1f} to {last['rps']:.1f} rps** "
+        f"(**{throughput_drop:+.1f}%**). That is the host warming or throttling under its own "
+        "steady load. It is why an unrepeated A-then-B comparison is biased - the second arm is "
+        "always the later one - and why the interleaved report rotates the order of its arms "
+        "(`results/soak-interleaved-cow.md`): rotation turns a one-directional drift into noise "
+        "the round spread already covers. The sd above therefore averages a trend rather than "
+        "describing independent noise, and it is a floor, not a guarantee.",
+        "",
+        "## Two intervals, and only one of them is worth quoting",
+        "",
+        f"The per-run bootstrap intervals above average **{width:.2f} ms** wide. That is the "
+        "sampling error of a p95 estimated from hundreds of thousands of requests, and it is the "
+        "wrong interval for every question this project asks: it assumes the requests are "
+        "independent draws from one distribution, while in a "
+        f"{seconds:.0f}-second run the host drifts, a background process wakes up, and a hundred "
+        f"thousand requests in a row share the same slow patch. {compare}",
+        "",
+        "What a comparison needs is the reproducibility spread, and the floor below is built from "
+        "it.",
+        "",
+        "## The floor",
+        "",
+        f"With sd {sd:.2f} ms at {seconds:.0f} s per run, a two-arm comparison at k runs per arm "
+        "reaches 95% significance when the difference exceeds `t(0.975, 2k-2) * sd * sqrt(2/k)`:",
+        "",
+        "| k runs per arm | called significant | 80% power |",
+        "|---|---|---|",
+        *[
+            f"| {runs_per_arm} | **{resolve(sd, runs_per_arm)[0]:.2f} ms** | "
+            f"{resolve(sd, runs_per_arm)[1]:.2f} ms |"
+            for runs_per_arm in (3, 5, 7, 10, 14)
+        ],
+        "",
+        f"At this session's own k={k} the floor is **{mde1:.2f} ms** for a difference called "
+        f"significant, and **{power1:.2f} ms** for one the protocol would find 4 times in 5. A "
+        "delta below that is not evidence; it is the host. The 300 s floor does not transfer to a "
+        "10-minute comparison: at that length the committed nine arms spread far more (next "
+        "section), so the longer protocol has to be priced on its own numbers.",
+        "",
+        "The same arithmetic applied to the nine committed 10-minute runs (three rounds per arm) "
+        "is in the table below, because that is the protocol the existing reports used.",
+        "",
+    ]
+    rows = comparison_table()
+    arms = {arm: _arm_stats(_committed_runs("interleaved-cow", arm))
+            for arm in ("control", "writer", "pregrown")}
+    pooled = math.sqrt(statistics.fmean([arms[arm]["sd"] ** 2 for arm in arms]))
+    lines += [
+        "## Which of the committed comparisons actually separate",
+        "",
+        f"The nine 10-minute arms (`results/soak-interleaved-cow.md`) have a pooled within-arm sd "
+        f"of **{pooled:.2f} ms** over their three rounds each at 600 s, so a 3-run comparison on "
+        f"this machine can call a difference of **{rows[0]['mde']:.2f} ms** and no smaller.",
+        "",
+        "| comparison | delta | floor (3 runs) | separates? |",
+        "|---|---|---|---|",
+        *[
+            f"| {row['comparison']} | {row['delta']:+.2f} ms | {row['mde']:.2f} ms | "
+            f"{'**yes**' if row['separates'] else 'no'} |"
+            for row in rows
+        ],
+        "",
+        f"**The withdrawal was correct.** The writer/pre-grown pair, the smallest of the three, "
+        f"is {rows[2]['delta']:+.2f} ms against an {rows[2]['mde']:.2f} ms floor; the largest "
+        f"pair difference is {max(abs(row['delta']) for row in rows):.2f} ms, still under it. The "
+        "report that dropped the split did not lose a real effect - it declined to call a "
+        "difference its protocol could not resolve, and the arithmetic now says so out loud.",
+        "",
+        "Reading the other committed comparisons against the same standard:",
+        "",
+        "| comparison | difference | source | verdict |",
+        "|---|---|---|---|",
+        "| naive vs shipped index, mean | 2.21x (2.0-2.9x across invocations) | "
+        "`results/perf-m22.md` | **separates** - the ratio is an order of magnitude above the "
+        "floor, "
+        "and its own range is already the honest way to quote it |",
+        "| incremental append vs rebuild, 10k chunks | 575 ms vs 11,311 ms (19.7x) | "
+        "`results/scale.md` | **separates** - the append moved 575-1,469 ms between sessions, and "
+        "even the worst of it is 8x under the rebuild |",
+        "| cache hit vs cache off, p50 | 1.64 vs 2.39 ms | `results/cache.md` | **not on this "
+        "floor** - a 240-request sequential harness, not a 10-user soak; the report already "
+        "declines the p95 for the same reason |",
+        "| reload check before vs after M30 | 3,031 vs 1,793 ms over 600 checks | L23 | **not on "
+        "this floor** - exact counters from one run, not a latency distribution; the per-request "
+        "p50s (3.45 vs 1.46 ms) are a share of that total, and the comparison rests on the "
+        "counts |",
+        "| holding a copy vs the matrix alone, 10k chunks | 39.5 vs 39.3 MB | "
+        "`results/memory.md` | "
+        "**a magnitude claim, not a difference test** - the two agree to 0.2 MB, which is what "
+        "\"the copy is the matrix\" asserts, and the report says the remainder is below what "
+        "those readings resolve |",
+        "",
+        "## What this floor does not cover",
+        "",
+        "- **Day-to-day drift.** These repeats share one session, one boot, one power state. The "
+        "second-session report (`results/bench-second-session.md`) moved a 10-user p95 from 18.19 "
+        "to 17.35 ms and shed 4.4% at 50 users where the canonical run shed nothing, so the "
+        "between-session floor is *wider* than this one. Treat this as a lower bound on the noise.",
+        "- **Other machines and operating systems.** L13 and L19 already say the absolute numbers "
+        "do not transfer; the floor does not either.",
+        "- **A different duration.** The floor is stated for the run length measured here. A "
+        "shorter run has fewer requests to average drift over and a wider spread; the 600 s "
+        "column is estimated from the committed runs rather than measured at that length.",
+        "- **Any comparison whose two arms differ in more than the code** - a different corpus, a "
+        "different load model or a different machine needs its own repeat set.",
+        "",
+    ]
+    payload = {
+        "provenance": provenance(),
+        "protocol": {"repeats": k, "seconds": seconds, "users": users, "arm": "control",
+                     "cache": "off", "think_ms": 0},
+        "runs": runs,
+        "stats": {**stats, "bootstrap_width": round(width, 3), "range_over_width": round(ratio, 2)},
+        "mde": {f"k{k}": [round(resolve(sd, k)[0], 3), round(resolve(sd, k)[1], 3)]
+                for k in (3, 5, 7)},
+        "committed": {"pooled_sd": round(pooled, 3), "mde3": rows[0]["mde"], "rows": rows},
+    }
+    (RESULTS / "noise-floor.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (RESULTS / "noise-floor.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("written: results/noise-floor.md")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="repeat one soak arm and measure the floor")
+    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--seconds", type=float, default=300.0)
+    parser.add_argument("--users", type=int, default=10)
+    args = parser.parse_args()
+    runs, stats = measure(repeats=args.repeats, seconds=args.seconds, users=args.users)
+    write_report(runs, stats, seconds=args.seconds, users=args.users)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

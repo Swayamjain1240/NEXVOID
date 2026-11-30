@@ -543,6 +543,47 @@ by readings taken around it instead.
 
 ---
 
+## M34 — The noise floor: what a p95 difference has to clear
+
+**Why:** two claims in `results/` have already been taken back — the writer/pre-grown split that
+`results/soak-interleaved-cow.md` dropped, and the second-session shed rate that did not match its
+canonical run — and every remaining comparison is one run of each arm. "The ranges overlap" was a
+rule of thumb, not a measurement of what this machine can resolve.
+
+**Changes**
+
+- `bench/noise.py`: the same arm (control, 10 users, saturation model, cache off) run N times, each
+  from a fresh database and a fresh server process, keeping the per-request latencies. A bootstrap
+  over the requests gives each run's sampling interval; a bootstrap over the runs gives the
+  reproducibility interval; `t(0.975, 2k-2) * sd * sqrt(2/k)` gives the smallest difference k runs
+  per arm can call, at 95% significance and at 80% power.
+- `bench/sweep.run_load` gained `return_values` for that purpose only: the half-million floats never
+  reach a committed row, and every report that quotes a p95 still takes the aggregate.
+
+**Measured.** Five 5-minute repeats read p95 **22.07, 22.41, 22.44, 22.52, 22.84 ms** — median
+22.44, **sd 0.28 ms**, 1.44 M answered requests in total, 0 failures and 0 shed. Each run's own
+bootstrap interval averages 0.28 ms and the spread across runs is **2.8x** that, so the sampling
+interval understates reproducibility by the amount that matters. The floor at that length is
+**0.63 ms at k=3** and **0.40 ms at k=5**.
+
+**Against the committed comparisons.** The nine 10-minute arms carry a pooled within-arm sd of
+3.61 ms at that length, which makes a 3-run comparison good to **8.19 ms** and no finer. Every pair
+in `results/soak-interleaved-cow.md` falls under it (1.67, 6.19 and 7.86 ms), so dropping the
+writer/view-size split was arithmetically correct rather than merely cautious. What survives is what
+has an order of magnitude to spare: 2.21x on the index (whose own invocation range, 2.0-2.9x, is
+already the honest way to quote it) and 575 vs 11,311 ms on the append at 10k chunks. The cache's
+1.64 vs 2.39 ms p50 and the reload's counter totals are not on this floor at all — different
+harnesses — and the memory equality is a magnitude claim, not a difference test.
+
+**What it changes for planning.** A 2-3 ms term needs the 600 s protocol repeated far more than
+three times: the floor only reaches 3 ms at roughly fourteen rounds per arm, about seven hours of
+machine time for three arms, so a question that can be asked of a 5-minute run should be. And the
+five repeats drifted **+0.19 ms per run** while throughput fell 4.0%, which is why an unrepeated
+A-then-B comparison is biased toward the second arm and why the rotation in the interleaved protocol
+is what cancels it.
+
+---
+
 ## Ordering rationale
 
 | phase | what it buys | why it cannot move later |
@@ -557,6 +598,7 @@ by readings taken around it instead.
 | M31 | the ingest check off the request path, and a verdict on the split | it changes who pays for the check, so it has to land before the nine arms measure the code that ships |
 | M32 | a growth that cannot be seen half-applied | M31 put the growth on a thread; the copy has to land before an ingest under load can be trusted |
 | M33 | a leak has a reading, and the copy has a price | L23's last open item was a memory claim nobody had measured; the sampler has to exist before any later claim about memory can be made |
+| M34 | a difference has to clear a measured floor | two claims were withdrawn on reproducibility, and every comparison left was single-run; the floor has to be measured before the next comparison is believed |
 
 ## What this plan deliberately does not include
 
