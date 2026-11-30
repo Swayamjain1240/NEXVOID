@@ -541,6 +541,18 @@ component: one monotonically rising series on one desktop, with allocator retent
 added 0.5 GB — and what a 0.5 s sampler cannot see is a peak, which is why the grow was bracketed
 by readings taken around it instead.
 
+**Attributed.** A second run with the writer removed - same server, 10 users, same ten minutes, the
+cache still off - separates the causes. Both runs jump 4-5 MB in their first minute, which is the
+lazily built per-request state every serviced process pays once, and then they part: the control is
+flat (**+0.05 MB/min**) while the writer climbs **+0.68 MB/min**, so ingest accounts for about
+**5.7 MB** of the writer's 11.2 MB - roughly **0.19 MB per appended document**, the served corpus
+growing from 18 to 48 documents rather than anything accumulating per request. The arithmetic
+closes: 5.1 MB of warm-up, 5.7 MB of ingest-correlated growth and 0.4 MB of drift
+(`results/soak-control-mem.md`, `results/memory-attribution.md`). The leak a soak is meant to catch
+was never a candidate here: `bench.sweep.boot()` sets `cache_size=0` in every load report, and
+`AnswerCache` is the only query-keyed structure in `src/` (the per-route latency window is a fixed
+1,000-entry deque), so a high-cardinality arm would exercise exactly the path already measured.
+
 ---
 
 ## M34 — The noise floor: what a p95 difference has to clear

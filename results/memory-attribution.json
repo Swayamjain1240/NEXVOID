@@ -1,0 +1,71 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "63b3f97",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "writer": {
+    "memory": {
+      "samples": 1170,
+      "interval_s": 0.5,
+      "span_s": 597.5,
+      "start_mb": 38.7,
+      "end_mb": 49.9,
+      "min_mb": 38.7,
+      "max_mb": 49.9,
+      "growth_mb": 11.2,
+      "peak_over_start_mb": 11.2,
+      "per_minute_mb": [
+        43.8,
+        44.8,
+        45.2,
+        45.8,
+        46.3,
+        47.2,
+        47.9,
+        48.9,
+        49.6,
+        49.8
+      ]
+    },
+    "slope_mb_per_min": 0.683,
+    "documents": [
+      18,
+      48
+    ]
+  },
+  "control": {
+    "memory": {
+      "samples": 1170,
+      "interval_s": 0.5,
+      "span_s": 597.7,
+      "start_mb": 38.2,
+      "end_mb": 43.1,
+      "min_mb": 38.2,
+      "max_mb": 43.1,
+      "growth_mb": 4.9,
+      "peak_over_start_mb": 4.9,
+      "per_minute_mb": [
+        42.5,
+        42.8,
+        42.8,
+        42.8,
+        42.8,
+        43.0,
+        43.0,
+        43.0,
+        43.1,
+        43.1
+      ]
+    },
+    "slope_mb_per_min": 0.045,
+    "documents": [
+      18,
+      18
+    ]
+  },
+  "ingest_mb": 5.74,
+  "per_append_mb": 0.191
+}

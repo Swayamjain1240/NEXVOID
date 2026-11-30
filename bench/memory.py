@@ -174,7 +174,116 @@ def render(rows: list[dict], payload: dict) -> list[str]:
     return line
 
 
+def _soak_row(stem: str) -> dict:
+    path = RESULTS / f"{stem}.json"
+    if not path.exists():
+        raise SystemExit(f"missing {path}: run that soak with the sampler first")
+    return json.loads(path.read_text(encoding="utf-8"))["row"]
+
+
+def _slope(series: list[float]) -> float:
+    """Least-squares MB per minute over the minutes after the first, which is warm-up."""
+    ys = series[1:]
+    xs = [float(index) for index in range(2, 2 + len(ys))]
+    mean_x = sum(xs) / len(xs)
+    mean_y = sum(ys) / len(ys)
+    spread = sum((x - mean_x) ** 2 for x in xs)
+    return sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=True)) / spread
+
+
+def attribution() -> int:
+    """M33's open question, closed: the writer soak against an identical run with no ingest.
+
+    The cache is off in every load report (`bench.sweep.boot()` sets `cache_size=0`), so the
+    writer run *is* the cache-disabled arm and a high-cardinality repeat would exercise the same
+    path: `AnswerCache` is the only query-keyed structure in `src/`, and the per-route latency
+    window is a fixed-length deque of 1,000. What is left to separate is ingest, which is what the
+    control arm removes - same server, same 10 users, same duration, no writer.
+    """
+    writer = _soak_row("soak-writer-mem")
+    control = _soak_row("soak-control-mem")
+    wm, cm = writer["memory"], control["memory"]
+    w_series = [float(value) for value in wm["per_minute_mb"]]
+    c_series = [float(value) for value in cm["per_minute_mb"]]
+    w_slope, c_slope = _slope(w_series), _slope(c_series)
+    minutes = len(w_series) - 1
+    ingest = (w_slope - c_slope) * minutes
+    per_append = ingest / max(writer.get("documents_written", 1), 1)
+    w_jump = w_series[0] - wm["start_mb"]
+    c_jump = c_series[0] - cm["start_mb"]
+    lines = [
+        "# Where the soak's +11.2 MB went: the writer arm against a control (M33)",
+        "",
+        f"Command: `python -m bench.memory --attribution` · commit "
+        f"`{provenance()['commit']}` · inputs `results/soak-writer-mem.json`, "
+        "`results/soak-control-mem.json`",
+        "",
+        "`results/soak-writer-mem.md` ends with a climb it does not attribute. The cheapest "
+        "discriminator is a run that differs in exactly one thing - ingest - so the same server, "
+        "users, duration and sampler were run with no writer at all, and the two per-minute series "
+        "are compared rather than the two totals.",
+        "",
+        "| run | served documents | start MB | minute 1 jump | slope, minutes 2-10 | total |",
+        "|---|---|---|---|---|---|",
+        f"| writer (30 appends) | {writer.get('documents_before')} -> "
+        f"{writer.get('documents_after')} | {wm['start_mb']} | +{w_jump:.1f} MB | "
+        f"**{w_slope:+.2f} MB/min** | +{wm['growth_mb']:.1f} MB |",
+        f"| control (no ingest) | {control.get('documents_before')} -> "
+        f"{control.get('documents_after')} | {cm['start_mb']} | +{c_jump:.1f} MB | "
+        f"**{c_slope:+.2f} MB/min** | +{cm['growth_mb']:.1f} MB |",
+        "",
+        "Both runs jump by about four to five megabytes in their first minute and then settle; "
+        "that part is process-wide and has nothing to do with ingest - it is the lazily built "
+        "per-request structures every serviced process pays once. After the first minute they "
+        "part: the control is nearly flat "
+        f"({c_slope:+.2f} MB/min after warm-up; {cm['growth_mb']:.1f} MB in total, "
+        f"{c_jump:.1f} of it in the first minute) while the writer climbs "
+        f"{w_slope:+.2f} MB/min.",
+        "",
+        f"**The difference is the ingest.** Over the {minutes:.0f} minutes after warm-up the "
+        f"writer's slope is {w_slope - c_slope:+.2f} MB/min above the control's, which is about "
+        f"**{ingest:.1f} MB** of the writer run's {wm['growth_mb']:.1f} MB, or roughly "
+        f"**{per_append:.2f} MB per appended document** across the "
+        f"{writer.get('documents_written')} appends that took the served corpus from "
+        f"{writer.get('documents_before')} to {writer.get('documents_after')} documents.",
+        "",
+        "That is not a leak, and the report should not call it one: the process is serving a "
+        "corpus nearly three times the size it started with, and the view it serves grows with "
+        "the chunks it holds. What this report carries forward is that the soak's climb is "
+        "*data plus warm-up*, both of which scale with the corpus and neither of which "
+        "accumulates per request - which is the class the +11.2 MB was ever able to mean.",
+        "",
+        f"The parts add up: {w_jump:.1f} MB of warm-up, {ingest:.1f} MB of ingest-correlated "
+        f"growth and about {wm['growth_mb'] - w_jump - ingest:.1f} MB of drift and rounding "
+        f"account for the {wm['growth_mb']:.1f} MB.",
+        "",
+        "Two limits belong with it. The runs are different sessions, so the comparison is between "
+        "slopes and not between absolute sets, and the two start points differ by 0.5 MB. And a "
+        "ten-minute window cannot separate a slow per-append cost from a per-grow one: 30 "
+        "appends is too few to fit a curve, so `results/memory.md` remains the place the copy's "
+        "cost is measured and this report is about where the soak's slope comes from.",
+        "",
+    ]
+    payload = {
+        "provenance": provenance(),
+        "writer": {"memory": wm, "slope_mb_per_min": round(w_slope, 3),
+                   "documents": [writer.get("documents_before"), writer.get("documents_after")]},
+        "control": {"memory": cm, "slope_mb_per_min": round(c_slope, 3),
+                    "documents": [control.get("documents_before"),
+                                  control.get("documents_after")]},
+        "ingest_mb": round(ingest, 2),
+        "per_append_mb": round(per_append, 3),
+    }
+    (RESULTS / "memory-attribution.json").write_text(json.dumps(payload, indent=2),
+                                                     encoding="utf-8")
+    (RESULTS / "memory-attribution.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("written: results/memory-attribution.md")
+    return 0
+
+
 def main() -> int:
+    if "--attribution" in sys.argv:
+        return attribution()
     folder = Path(tempfile.mkdtemp())
     print(f"building {LEVEL} chunks ...", flush=True)
     db = build(folder)

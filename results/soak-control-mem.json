@@ -1,0 +1,83 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "63b3f97",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "row": {
+    "users": 10,
+    "requests": 498553,
+    "served": 498553,
+    "shed": 0,
+    "shed_rate": 0.0,
+    "failures": 0,
+    "wall_seconds": 600.02,
+    "p50_ms": 9.967,
+    "p95_ms": 24.872,
+    "p99_ms": 35.608,
+    "shed_p95_ms": 0.0,
+    "rps": 830.9,
+    "duration_seconds": 600.0,
+    "error_rate": 0.0,
+    "memory": {
+      "samples": 1170,
+      "interval_s": 0.5,
+      "span_s": 597.7,
+      "start_mb": 38.2,
+      "end_mb": 43.1,
+      "min_mb": 38.2,
+      "max_mb": 43.1,
+      "growth_mb": 4.9,
+      "peak_over_start_mb": 4.9,
+      "per_minute_mb": [
+        42.5,
+        42.8,
+        42.8,
+        42.8,
+        42.8,
+        43.0,
+        43.0,
+        43.0,
+        43.1,
+        43.1
+      ]
+    },
+    "reload": {
+      "count": 592,
+      "sampled": 592,
+      "total_ms": 1120.078,
+      "p50_ms": 1.246,
+      "p95_ms": 4.533,
+      "max_ms": 153.095,
+      "outcomes": {
+        "none": 592
+      },
+      "threads": 1,
+      "interval_ms": 1000.0,
+      "on_request_thread": false,
+      "errors": {}
+    },
+    "reload_on_thread": true,
+    "reload_ms_per_request": 0.0,
+    "documents_before": 18,
+    "documents_after": 18,
+    "chunks_after": 34,
+    "think_ms": 0.0
+  },
+  "notes": [
+    "- p95 after 10 minutes: 24.87 ms, +6.68 ms against the short-run p95 (18.19 ms). A leak or an unbounded cache would show here as growth.",
+    "- **Resident memory over the run**: 38.2 -> 43.1 MB (+4.9 MB), min 38.2, max 43.1, 1170 samples every 0.50 s inside the serving process - the one a leak would be in, and the one that answered every request above. Per minute, MB: 42.5, 42.8, 42.8, 42.8, 42.8, 43.0, 43.0, 43.0, 43.1, 43.1. The set climbed +4.9 MB over the run (+10.1 KB per 1,000 requests) and the last minute moved +0.0 MB: it flattens at the end of a rise that runs through most of the window, so that is not a plateau. The climb is not attributed to a component here - one session on one desktop cannot separate it from allocator retention (L13) - and what the run does rule out is the class the request count exposes: a kilobyte per request would have added 0.5 GB against these +4.9 MB.",
+    "- The memory the corpus growth itself allocates is measured separately, in `results/memory.md`, because a copy-on-write grow holds two views for the length of the grow and that peak is too short for a half-second sampler to see.",
+    "- The reload check did **not** run on a request thread (M31): 1 per-tenant checker thread(s) woke every 1000 ms and made 592 checks in 1120.08 ms (p50 1.25 ms), outcomes {'none': 592}. 592 of them found the corpus unchanged and only 0 refreshed anything, so the per-request cost of this check is zero by construction rather than small.",
+    "- NFR-01 is written at 10 users, and this run is exactly that load held for 10 minutes with no pause between requests: p95 24.87 ms against a 50 ms target at 10 concurrent users. Nothing was shed, so every request offered was answered inside it.",
+    "- Nothing was shed in this run, so the admission bound never became the binding constraint; it is a ceiling, not a throttle on normal traffic.",
+    "- Unlike the burst, this run cannot borrow credit from an idle moment: the threshold holds under sustained load.",
+    "- Error rate 0.000% over 498553 requests; these are",
+    "  dropped connections, and none of them changed an answer's content.",
+    "- The per-tenant view is the only thing that grows with traffic, and it is keyed by",
+    "  tenant, so this run also checks that repeated requests do not accumulate per request.",
+    "- The answer cache is off here (`ATLAS_CACHE_SIZE=0`), so this is the sustained cost of answering every request rather than the cost of repeating one; `results/cache.md` is where a warm cache is measured."
+  ]
+}
