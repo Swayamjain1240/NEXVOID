@@ -1,0 +1,190 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "535fa4b",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "protocol": {
+    "repeats": 5,
+    "seconds": 600.0,
+    "users": 10,
+    "arm": "control",
+    "cache": "off",
+    "think_ms": 0
+  },
+  "runs": [
+    {
+      "requests": 343048,
+      "served": 343048,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 14.946,
+      "p95_ms": 38.814,
+      "p99_ms": 56.796,
+      "rps": 571.7,
+      "samples": 343048,
+      "bootstrap": [
+        38.455,
+        38.729,
+        39.043
+      ],
+      "started": "2026-12-01T14:35:16",
+      "finished": "2026-12-01T14:45:21"
+    },
+    {
+      "requests": 440791,
+      "served": 440791,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 11.699,
+      "p95_ms": 28.976,
+      "p99_ms": 42.73,
+      "rps": 734.6,
+      "samples": 440791,
+      "bootstrap": [
+        28.718,
+        28.9,
+        29.091
+      ],
+      "started": "2026-12-01T14:45:21",
+      "finished": "2026-12-01T14:55:25"
+    },
+    {
+      "requests": 596655,
+      "served": 596655,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 8.822,
+      "p95_ms": 20.966,
+      "p99_ms": 28.205,
+      "rps": 994.4,
+      "samples": 596655,
+      "bootstrap": [
+        20.82,
+        20.935,
+        21.079
+      ],
+      "started": "2026-12-01T14:55:25",
+      "finished": "2026-12-01T15:05:28"
+    },
+    {
+      "requests": 600367,
+      "served": 600367,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 8.833,
+      "p95_ms": 20.648,
+      "p99_ms": 27.755,
+      "rps": 1000.5,
+      "samples": 600367,
+      "bootstrap": [
+        20.526,
+        20.644,
+        20.771
+      ],
+      "started": "2026-12-01T15:05:28",
+      "finished": "2026-12-01T15:15:31"
+    },
+    {
+      "requests": 576729,
+      "served": 576729,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.168,
+      "p95_ms": 21.915,
+      "p99_ms": 29.437,
+      "rps": 961.3,
+      "samples": 576729,
+      "bootstrap": [
+        21.754,
+        21.853,
+        21.96
+      ],
+      "started": "2026-12-02T18:40:46",
+      "finished": "2026-12-02T18:50:50"
+    }
+  ],
+  "stats": {
+    "runs": 5,
+    "median": 21.915,
+    "sd": 7.8,
+    "min": 20.648,
+    "max": 38.814,
+    "range": 18.166,
+    "session_ci": [
+      20.648,
+      38.814
+    ],
+    "rps": [
+      571.7,
+      734.6,
+      994.4,
+      1000.5,
+      961.3
+    ],
+    "bootstrap_width": 0.334,
+    "range_over_width": 54.36
+  },
+  "mde": {
+    "k3": [
+      17.679,
+      23.672
+    ],
+    "k5": [
+      11.376,
+      15.761
+    ],
+    "k7": [
+      9.085,
+      12.725
+    ],
+    "k10": [
+      7.277,
+      10.276
+    ],
+    "k14": [
+      6.15,
+      8.685
+    ]
+  },
+  "measured_long": {
+    "sd": 7.8,
+    "runs": 5,
+    "mde3": 17.679
+  },
+  "committed": {
+    "pooled_sd": 3.611,
+    "mde3": 8.19,
+    "rows": [
+      {
+        "comparison": "writer - control (10 min, 3 rounds each)",
+        "delta": 1.67,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 17.68,
+        "separates_measured": false
+      },
+      {
+        "comparison": "pregrown - control (10 min, 3 rounds each)",
+        "delta": 7.86,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 17.68,
+        "separates_measured": false
+      },
+      {
+        "comparison": "pregrown - writer (10 min, 3 rounds each)",
+        "delta": 6.19,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 17.68,
+        "separates_measured": false
+      }
+    ]
+  }
+}

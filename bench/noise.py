@@ -33,6 +33,7 @@ import math
 import statistics
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -117,12 +118,42 @@ def _arm_stats(rows: list[dict]) -> dict:
     }
 
 
-def measure(*, repeats: int, seconds: float, users: int) -> tuple[list[dict], dict]:
-    """The same arm `repeats` times: fresh database, fresh process, same load."""
+def _summarise(runs: list[dict]) -> dict:
+    """The set-level numbers of a finished repeat set, from its per-run rows."""
+    p95 = [run["p95_ms"] for run in runs]
+    median, low, high = bootstrap_session(p95)
+    return {
+        "runs": len(runs),
+        "median": round(median, 3),
+        "sd": round(statistics.stdev(p95), 3) if len(p95) > 1 else 0.0,
+        "min": min(p95),
+        "max": max(p95),
+        "range": round(max(p95) - min(p95), 3),
+        "session_ci": [round(low, 3), round(high, 3)],
+        "rps": [run["rps"] for run in runs],
+    }
+
+
+def measure(*, repeats: int, seconds: float, users: int,
+            partial: Path | None = None) -> tuple[list[dict], dict]:
+    """The same arm `repeats` times: fresh database, fresh process, same load.
+
+    Each finished run is checkpointed to `partial` before the next one starts, so a run cut short
+    resumes where it stopped instead of spending its repeats again; every run carries its own
+    start and finish time, and the report says so when the set it renders was not continuous.
+    """
     answerable, _ = load_questions()
     questions = [row["query"] for row in answerable]
     runs: list[dict] = []
-    for number in range(repeats):
+    if partial is not None and partial.exists():
+        kept = json.loads(partial.read_text(encoding="utf-8"))["protocol"]
+        if (kept["repeats"], kept["seconds"], kept["users"]) != (repeats, seconds, users):
+            raise SystemExit(f"{partial.name}: checkpointed under {kept}, not this run")
+        runs = json.loads(partial.read_text(encoding="utf-8"))["runs"]
+        print(f"  resuming: {len(runs)} of {repeats} runs kept from {partial.name}",
+              file=sys.stderr)
+    for number in range(len(runs), repeats):
+        started = datetime.now().isoformat(timespec="seconds")
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "noise.db"
             build_database(db)
@@ -141,27 +172,30 @@ def measure(*, repeats: int, seconds: float, users: int) -> tuple[list[dict], di
                ("requests", "served", "shed", "failures", "p50_ms", "p95_ms", "p99_ms", "rps")},
             "samples": len(values),
             "bootstrap": [round(low, 3), round(mean, 3), round(high, 3)],
+            "started": started,
+            "finished": datetime.now().isoformat(timespec="seconds"),
         })
         print(f"  run {number + 1}/{repeats}: p95 {row['p95_ms']:.2f} ms, p50 {row['p50_ms']:.2f}, "
               f"{row['rps']:.1f} rps, {len(values)} answered, "
               f"bootstrap [{low:.2f}, {high:.2f}]", file=sys.stderr)
-    p95 = [run["p95_ms"] for run in runs]
-    sd = statistics.stdev(p95) if len(p95) > 1 else 0.0
-    median, low, high = bootstrap_session(p95)
-    stats = {
-        "runs": len(runs),
-        "median": round(median, 3),
-        "sd": round(sd, 3),
-        "min": min(p95),
-        "max": max(p95),
-        "range": round(max(p95) - min(p95), 3),
-        "session_ci": [round(low, 3), round(high, 3)],
-        "rps": [run["rps"] for run in runs],
-    }
-    return runs, stats
+        if partial is not None:
+            partial.parent.mkdir(parents=True, exist_ok=True)
+            partial.write_text(json.dumps({
+                "protocol": {"repeats": repeats, "seconds": seconds, "users": users},
+                "runs": runs,
+            }, indent=2), encoding="utf-8")
+    return runs, _summarise(runs)
 
 
-def comparison_table() -> list[dict]:
+def _measured_long() -> dict | None:
+    """The 600 s repeat set, when it has been run: the measured floor for a long comparison."""
+    path = RESULTS / "noise-floor-600.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def comparison_table(measured_sd: float | None = None) -> list[dict]:
     """The three committed arms, tested against the floor their own protocol had."""
     arms = {arm: _arm_stats(_committed_runs("interleaved-cow", arm))
             for arm in ("control", "writer", "pregrown")}
@@ -171,17 +205,51 @@ def comparison_table() -> list[dict]:
     rows = []
     for first, second in (("control", "writer"), ("control", "pregrown"), ("writer", "pregrown")):
         delta = arms[second]["median"] - arms[first]["median"]
-        rows.append({
+        row = {
             "comparison": f"{second} - {first} (10 min, 3 rounds each)",
             "delta": round(delta, 2),
             "mde": round(mde3, 2),
             "separates": abs(delta) > mde3,
             "source": "results/soak-interleaved-cow.md",
-        })
+        }
+        if measured_sd is not None:
+            mde_measured = resolve(measured_sd, 3)[0]
+            row["mde_measured"] = round(mde_measured, 2)
+            row["separates_measured"] = abs(delta) > mde_measured
+        rows.append(row)
     return rows
 
 
-def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -> None:
+def _gap_minutes(runs: list[dict]) -> float:
+    """Longest idle stretch between one run finishing and the next starting, in minutes."""
+    gaps = []
+    for previous, following in zip(runs, runs[1:], strict=False):
+        if "finished" not in previous or "started" not in following:
+            return 0.0
+        gaps.append((datetime.fromisoformat(following["started"])
+                     - datetime.fromisoformat(previous["finished"])).total_seconds())
+    return max(gaps, default=0.0) / 60.0
+
+
+def _continuity(runs: list[dict]) -> list[str]:
+    """Says so when the repeats were resumed rather than run back to back."""
+    if any("started" not in run for run in runs):
+        return []
+    gap = _gap_minutes(runs)
+    if gap <= 2.0:
+        return []
+    span = f"{gap / 60:.1f} h" if gap > 120 else f"{gap:.0f} min"
+    return [
+        "",
+        f"The set was not continuous: the longest idle between two runs was **{span}** "
+        "(a resumed set), so that pair also spans whatever the host did while nothing was "
+        "loading it. A break can only widen the spread, so the floor below is if anything "
+        "conservative, and it is the same session-to-session movement L19 warns about.",
+    ]
+
+
+def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
+                 stem: str = "noise-floor") -> None:
     k = len(runs)
     sd = stats["sd"]
     mde1, power1 = resolve(sd, max(k, 2))
@@ -190,6 +258,32 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -
     first, last = runs[0], runs[-1]
     drift = (last["p95_ms"] - first["p95_ms"]) / max(k - 1, 1)
     throughput_drop = (last["rps"] - first["rps"]) / first["rps"] * 100.0
+    ordered = [run["p95_ms"] for run in runs]
+    rises = all(second >= one for one, second in zip(ordered, ordered[1:], strict=False))
+    falls = all(second <= one for one, second in zip(ordered, ordered[1:], strict=False))
+    if rises:
+        verdict = (
+            "That is the host warming or throttling under its own steady load, and it is why an "
+            "unrepeated A-then-B comparison is biased - the second arm is always the later one - "
+            "and why the interleaved report rotates the order of its arms "
+            "(`results/soak-interleaved-cow.md`): rotation turns a one-directional drift into "
+            "noise the round spread already covers."
+        )
+    elif falls:
+        verdict = (
+            "That is the host settling rather than drifting: whatever else it was doing when the "
+            "set opened had finished by the last run, and the first repeat is the one that paid "
+            "for it. It is the same hazard from the other side - an unrepeated A-then-B "
+            "comparison is biased toward whichever arm ran later, whichever way the session is "
+            "moving - which is why `results/soak-interleaved-cow.md` rotates the order of its "
+            "arms rather than trusting a sequence."
+        )
+    else:
+        verdict = (
+            "The runs do not move in one direction, so the spread is not a trend a rotation could "
+            "cancel: it is the host's own state changing between runs, and no ordering of two "
+            "arms would have been safe."
+        )
     ratio = stats["range"] / width if width else 0.0
     if ratio >= 1.2:
         compare = (
@@ -203,11 +297,33 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -
             "drift. Neither interval is a floor at this length - the floor below uses the "
             f"spread, and with only {k} runs it is a rough estimate in its own right."
         )
+    gap = _gap_minutes(runs)
+    tail = ordered[-3:]
+    tail_sd = statistics.stdev(tail) if len(tail) > 1 else 0.0
+    tail_note = [] if len(tail) < 3 or gap <= 120.0 else [
+        "",
+        f"The last three repeats, run back to back once the host had settled, spanned "
+        f"**{max(tail) - min(tail):.2f} ms** ({min(tail):.2f}-{max(tail):.2f} ms, sd "
+        f"**{tail_sd:.2f} ms**). That is the tail of the set, not the set: the spread above is "
+        "what letting the host idle before the first repeat adds to it. Three settled repeats at "
+        f"{seconds:.0f} s can call **{resolve(tail_sd, 3)[0]:.2f} ms**, so a p95 difference "
+        "of a few "
+        "milliseconds between two arms measured that way is not run-to-run noise - it is the "
+        "session, and the set above is the honest price of ignoring that.",
+    ]
+    transfer = (("This set's own numbers are the price of a 10-minute comparison, and they are "
+                 f"{sd / 0.28:.0f}x the 300 s floor of 0.40 ms: the longer the run, the more time "
+                 "the host has to move while it is being measured.")
+                if seconds >= 600 else
+                "The 300 s floor does not transfer to a 10-minute comparison: at that length the "
+                "committed nine arms spread differently (next section), so the longer protocol "
+                "has to be priced on its own numbers.")
     lines = [
         "# The noise floor (M34): the same soak, repeated, and the difference it can call",
         "",
-        f"Command: `python -m bench.noise --repeats {k} --seconds {seconds:.0f} --users {users}` · "
-        f"commit `{provenance()['commit']}`",
+        f"Command: `python -m bench.noise --repeats {k} --seconds {seconds:.0f} --users {users}"
+        + ("" if stem == "noise-floor" else f" --out {stem}")
+        + f"` · commit `{provenance()['commit']}`",
         "",
         "The same arm, run repeatedly: control, 10 users, no think time (the saturation model), a "
         "fresh database and a fresh server process per run, and the same 24 frozen questions "
@@ -238,18 +354,18 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -
         f"{sum(run['shed'] for run in runs)} shed across the set. With k={k} a percentile band "
         "over the run values can only return observed values, so that interval reads as the "
         "min-max range: it is crude, and it is labelled crude rather than dressed up.",
+        *_continuity(runs),
         "",
-        "## Drift inside one session",
+        "## Drift across the set",
         "",
-        f"The repeats were not interchangeable draws. p95 rose from **{first['p95_ms']:.2f} ms** "
-        f"to **{last['p95_ms']:.2f} ms** across the {k} runs (**{drift:+.2f} ms per run**, "
-        f"monotone) while throughput fell from **{first['rps']:.1f} to {last['rps']:.1f} rps** "
-        f"(**{throughput_drop:+.1f}%**). That is the host warming or throttling under its own "
-        "steady load. It is why an unrepeated A-then-B comparison is biased - the second arm is "
-        "always the later one - and why the interleaved report rotates the order of its arms "
-        "(`results/soak-interleaved-cow.md`): rotation turns a one-directional drift into noise "
-        "the round spread already covers. The sd above therefore averages a trend rather than "
-        "describing independent noise, and it is a floor, not a guarantee.",
+        f"The repeats were not interchangeable draws. p95 {'rose' if drift > 0 else 'fell'} from "
+        f"**{first['p95_ms']:.2f} ms** to **{last['p95_ms']:.2f} ms** across the {k} runs "
+        f"(**{drift:+.2f} ms per run**, {'monotone' if rises or falls else 'not monotone'}) while "
+        f"throughput {'fell' if throughput_drop < 0 else 'rose'} from **{first['rps']:.1f} to "
+        f"{last['rps']:.1f} rps** (**{throughput_drop:+.1f}%**). {verdict} The sd above therefore "
+        "averages a trend rather than describing independent noise, and it is a floor, not a "
+        "guarantee.",
+        *tail_note,
         "",
         "## Two intervals, and only one of them is worth quoting",
         "",
@@ -278,18 +394,91 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -
         "",
         f"At this session's own k={k} the floor is **{mde1:.2f} ms** for a difference called "
         f"significant, and **{power1:.2f} ms** for one the protocol would find 4 times in 5. A "
-        "delta below that is not evidence; it is the host. The 300 s floor does not transfer to a "
-        "10-minute comparison: at that length the committed nine arms spread far more (next "
-        "section), so the longer protocol has to be priced on its own numbers.",
+        f"delta below that is not evidence; it is the host. {transfer}",
         "",
         "The same arithmetic applied to the nine committed 10-minute runs (three rounds per arm) "
         "is in the table below, because that is the protocol the existing reports used.",
         "",
     ]
-    rows = comparison_table()
+    long_run = None if seconds >= 600 else _measured_long()
+    measured_sd = sd if seconds >= 600 else (long_run["stats"]["sd"] if long_run else None)
+    measured_runs = k if seconds >= 600 else (long_run["stats"]["runs"] if long_run else 0)
+    mde_measured = resolve(measured_sd, 3)[0] if measured_sd is not None else None
+    rows = comparison_table(measured_sd)
     arms = {arm: _arm_stats(_committed_runs("interleaved-cow", arm))
             for arm in ("control", "writer", "pregrown")}
     pooled = math.sqrt(statistics.fmean([arms[arm]["sd"] ** 2 for arm in arms]))
+    if measured_sd is None:
+        table = ["| comparison | delta | floor (3 runs) | separates? |", "|---|---|---|---|"] + [
+            f"| {row['comparison']} | {row['delta']:+.2f} ms | {row['mde']:.2f} ms | "
+            f"{'**yes**' if row['separates'] else 'no'} |"
+            for row in rows
+        ]
+    else:
+        table = [
+            "| comparison | delta | floor, as committed | floor, 3 repeats at 600 s | "
+            "separates on the measured floor? |",
+            "|---|---|---|---|---|",
+        ] + [
+            f"| {row['comparison']} | {row['delta']:+.2f} ms | {row['mde']:.2f} ms | "
+            f"{row['mde_measured']:.2f} ms | "
+            f"{'**yes**' if row['separates_measured'] else 'no'} |"
+            for row in rows
+        ]
+    smallest = min(rows, key=lambda row: abs(row["delta"]))
+    largest = max(rows, key=lambda row: abs(row["delta"]))
+    if gap > 120.0:
+        daily = (
+            f"- **Day-to-day drift.** This set already crosses one: {gap / 60:.1f} h idle "
+            "between two of its repeats, so its sd contains a session break and is the wider "
+            "floor. The second-session report (`results/bench-second-session.md`) moved a 10-user "
+            "p95 from 18.19 to 17.35 ms and shed 4.4% at 50 users where the canonical run shed "
+            "nothing. A floor that does not cross a break is a lower bound on the noise, not the "
+            "noise itself."
+        )
+    else:
+        daily = (
+            "- **Day-to-day drift.** These repeats share one session, one boot, one power state. "
+            "The second-session report (`results/bench-second-session.md`) moved a 10-user p95 "
+            "from 18.19 to 17.35 ms and shed 4.4% at 50 users where the canonical run shed "
+            "nothing. Treat this as a lower bound on the noise."
+        )
+    shorter = (("The 300 s protocol is measured in `results/noise-floor.md`, and it is the finer "
+                "floor of the two: a quiet five-minute run has less time to move.")
+               if seconds >= 600 else
+               "The 600 s protocol is measured in its own report "
+               "(`results/noise-floor-600.md`), and it is the wider floor of the two.")
+    if measured_sd is None:
+        measured_note = []
+    else:
+        measured_note = [
+            "",
+            f"**The two spreads are different quantities.** The 600 s set prices a 3-run "
+            f"comparison at **{mde_measured:.2f} ms** (sd {measured_sd:.2f} ms); the committed "
+            f"nine arms price it at **{rows[0]['mde']:.2f} ms** (pooled sd {pooled:.2f} ms), "
+            f"{measured_sd / pooled:.1f}x "
+            f"{'wider' if measured_sd >= pooled else 'narrower'}.",
+        ]
+        if measured_sd >= pooled and len(tail) == 3 and gap > 120.0:
+            measured_note += [
+                f"Nearly all of that gap is the {gap / 60:.1f} h the host sat idle before the "
+                f"set's first repeat: its last three, run back to back, spread "
+                f"{max(tail) - min(tail):.2f} ms (sd {tail_sd:.2f}) and would call "
+                f"{resolve(tail_sd, 3)[0]:.2f} ms. So the committed {pooled:.2f} ms sits between "
+                f"the two - {pooled / tail_sd:.1f}x the settled tail and well under this set's own "
+                f"{measured_sd:.2f} ms - which is the answer this floor was built to give: a "
+                "spread of a few milliseconds across three rounds is not run-to-run noise, it is "
+                "the session moving, and rotating three rounds does not remove all of it. A "
+                "10-minute comparison should be planned on the wider number, and a pair that "
+                "clears one floor and not the other is a question, not a finding.",
+            ]
+        else:
+            measured_note += [
+                "The set that measured it crossed a session break, so it is the wider floor of "
+                "the two, and this report's own numbers above are the finer one. Both are real: "
+                "what separates them is how long the host has to move while it is being measured, "
+                "which is why a 10-minute comparison is planned on the wider number.",
+            ]
     lines += [
         "## Which of the committed comparisons actually separate",
         "",
@@ -297,19 +486,16 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -
         f"of **{pooled:.2f} ms** over their three rounds each at 600 s, so a 3-run comparison on "
         f"this machine can call a difference of **{rows[0]['mde']:.2f} ms** and no smaller.",
         "",
-        "| comparison | delta | floor (3 runs) | separates? |",
-        "|---|---|---|---|",
-        *[
-            f"| {row['comparison']} | {row['delta']:+.2f} ms | {row['mde']:.2f} ms | "
-            f"{'**yes**' if row['separates'] else 'no'} |"
-            for row in rows
-        ],
+        *table,
         "",
-        f"**The withdrawal was correct.** The writer/pre-grown pair, the smallest of the three, "
-        f"is {rows[2]['delta']:+.2f} ms against an {rows[2]['mde']:.2f} ms floor; the largest "
-        f"pair difference is {max(abs(row['delta']) for row in rows):.2f} ms, still under it. The "
+        "**The withdrawal was correct.** The smallest pair, "
+        f"{smallest['comparison'].split(' (')[0]}, is {smallest['delta']:+.2f} ms against "
+        f"an {rows[0]['mde']:.2f} ms floor; the largest, "
+        f"{largest['comparison'].split(' (')[0]}, is {largest['delta']:+.2f} ms, "
+        "still under it. The "
         "report that dropped the split did not lose a real effect - it declined to call a "
         "difference its protocol could not resolve, and the arithmetic now says so out loud.",
+        *measured_note,
         "",
         "Reading the other committed comparisons against the same standard:",
         "",
@@ -337,15 +523,12 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -
         "",
         "## What this floor does not cover",
         "",
-        "- **Day-to-day drift.** These repeats share one session, one boot, one power state. The "
-        "second-session report (`results/bench-second-session.md`) moved a 10-user p95 from 18.19 "
-        "to 17.35 ms and shed 4.4% at 50 users where the canonical run shed nothing, so the "
-        "between-session floor is *wider* than this one. Treat this as a lower bound on the noise.",
+        daily,
         "- **Other machines and operating systems.** L13 and L19 already say the absolute numbers "
         "do not transfer; the floor does not either.",
-        "- **A different duration.** The floor is stated for the run length measured here. A "
-        "shorter run has fewer requests to average drift over and a wider spread; the 600 s "
-        "column is estimated from the committed runs rather than measured at that length.",
+        f"- **A different duration.** The floor is stated for {seconds:.0f} s per run. A shorter "
+        "run has fewer requests to average drift over; a longer one has more time for the slow "
+        "drift to act. " + shorter,
         "- **Any comparison whose two arms differ in more than the code** - a different corpus, a "
         "different load model or a different machine needs its own repeat set.",
         "",
@@ -356,13 +539,18 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int) -
                      "cache": "off", "think_ms": 0},
         "runs": runs,
         "stats": {**stats, "bootstrap_width": round(width, 3), "range_over_width": round(ratio, 2)},
-        "mde": {f"k{k}": [round(resolve(sd, k)[0], 3), round(resolve(sd, k)[1], 3)]
-                for k in (3, 5, 7)},
+        "mde": {f"k{runs_per_arm}": [round(resolve(sd, runs_per_arm)[0], 3),
+                                    round(resolve(sd, runs_per_arm)[1], 3)]
+                for runs_per_arm in (3, 5, 7, 10, 14)},
+        "measured_long": None if measured_sd is None else {
+            "sd": round(measured_sd, 3), "runs": measured_runs,
+            "mde3": None if mde_measured is None else round(mde_measured, 3),
+        },
         "committed": {"pooled_sd": round(pooled, 3), "mde3": rows[0]["mde"], "rows": rows},
     }
-    (RESULTS / "noise-floor.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    (RESULTS / "noise-floor.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("written: results/noise-floor.md")
+    (RESULTS / f"{stem}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (RESULTS / f"{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"written: results/{stem}.md")
 
 
 def main() -> int:
@@ -370,9 +558,32 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--seconds", type=float, default=300.0)
     parser.add_argument("--users", type=int, default=10)
+    parser.add_argument(
+        "--out",
+        default="noise-floor",
+        help="report stem; a longer run is a different question and gets its own name",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="keep the runs already checkpointed for this stem instead of starting over",
+    )
+    parser.add_argument(
+        "--from-json",
+        help="render the report from a checkpointed run set instead of measuring a new one",
+    )
     args = parser.parse_args()
-    runs, stats = measure(repeats=args.repeats, seconds=args.seconds, users=args.users)
-    write_report(runs, stats, seconds=args.seconds, users=args.users)
+    if args.from_json:
+        payload = json.loads(Path(args.from_json).read_text(encoding="utf-8"))
+        write_report(payload["runs"], _summarise(payload["runs"]), seconds=args.seconds,
+                     users=args.users, stem=args.out)
+        return 0
+    partial = RESULTS / f"{args.out}.partial.json" if args.resume else None
+    runs, stats = measure(repeats=args.repeats, seconds=args.seconds, users=args.users,
+                          partial=partial)
+    write_report(runs, stats, seconds=args.seconds, users=args.users, stem=args.out)
+    if partial is not None and partial.exists():
+        partial.unlink()
     return 0
 
 

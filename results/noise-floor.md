@@ -1,6 +1,6 @@
 # The noise floor (M34): the same soak, repeated, and the difference it can call
 
-Command: `python -m bench.noise --repeats 5 --seconds 300 --users 10` · commit `5652309`
+Command: `python -m bench.noise --repeats 5 --seconds 300 --users 10` · commit `535fa4b`
 
 The same arm, run repeatedly: control, 10 users, no think time (the saturation model), a fresh database and a fresh server process per run, and the same 24 frozen questions across the clients. Nothing varies between the runs except the host and its scheduler, so whatever spread appears is the spread a comparison between two *different* arms has to clear before it is a finding.
 
@@ -17,9 +17,9 @@ The same arm, run repeatedly: control, 10 users, no think time (the saturation m
 
 Across the 5 runs the p95 reads **22.44 ms** (median), **sd 0.28 ms**, range **22.07-22.84 ms** (0.78 ms wide), and a bootstrap over the 5 run values puts the median at **[22.07, 22.84] ms**. Every run answered every request it sent: 0 failures and 0 shed across the set. With k=5 a percentile band over the run values can only return observed values, so that interval reads as the min-max range: it is crude, and it is labelled crude rather than dressed up.
 
-## Drift inside one session
+## Drift across the set
 
-The repeats were not interchangeable draws. p95 rose from **22.07 ms** to **22.84 ms** across the 5 runs (**+0.19 ms per run**, monotone) while throughput fell from **978.4 to 938.8 rps** (**-4.0%**). That is the host warming or throttling under its own steady load. It is why an unrepeated A-then-B comparison is biased - the second arm is always the later one - and why the interleaved report rotates the order of its arms (`results/soak-interleaved-cow.md`): rotation turns a one-directional drift into noise the round spread already covers. The sd above therefore averages a trend rather than describing independent noise, and it is a floor, not a guarantee.
+The repeats were not interchangeable draws. p95 rose from **22.07 ms** to **22.84 ms** across the 5 runs (**+0.19 ms per run**, monotone) while throughput fell from **978.4 to 938.8 rps** (**-4.0%**). That is the host warming or throttling under its own steady load, and it is why an unrepeated A-then-B comparison is biased - the second arm is always the later one - and why the interleaved report rotates the order of its arms (`results/soak-interleaved-cow.md`): rotation turns a one-directional drift into noise the round spread already covers. The sd above therefore averages a trend rather than describing independent noise, and it is a floor, not a guarantee.
 
 ## Two intervals, and only one of them is worth quoting
 
@@ -39,7 +39,7 @@ With sd 0.28 ms at 300 s per run, a two-arm comparison at k runs per arm reaches
 | 10 | **0.26 ms** | 0.36 ms |
 | 14 | **0.22 ms** | 0.31 ms |
 
-At this session's own k=5 the floor is **0.40 ms** for a difference called significant, and **0.56 ms** for one the protocol would find 4 times in 5. A delta below that is not evidence; it is the host. The 300 s floor does not transfer to a 10-minute comparison: at that length the committed nine arms spread far more (next section), so the longer protocol has to be priced on its own numbers.
+At this session's own k=5 the floor is **0.40 ms** for a difference called significant, and **0.56 ms** for one the protocol would find 4 times in 5. A delta below that is not evidence; it is the host. The 300 s floor does not transfer to a 10-minute comparison: at that length the committed nine arms spread differently (next section), so the longer protocol has to be priced on its own numbers.
 
 The same arithmetic applied to the nine committed 10-minute runs (three rounds per arm) is in the table below, because that is the protocol the existing reports used.
 
@@ -47,13 +47,16 @@ The same arithmetic applied to the nine committed 10-minute runs (three rounds p
 
 The nine 10-minute arms (`results/soak-interleaved-cow.md`) have a pooled within-arm sd of **3.61 ms** over their three rounds each at 600 s, so a 3-run comparison on this machine can call a difference of **8.19 ms** and no smaller.
 
-| comparison | delta | floor (3 runs) | separates? |
-|---|---|---|---|
-| writer - control (10 min, 3 rounds each) | +1.67 ms | 8.19 ms | no |
-| pregrown - control (10 min, 3 rounds each) | +7.86 ms | 8.19 ms | no |
-| pregrown - writer (10 min, 3 rounds each) | +6.19 ms | 8.19 ms | no |
+| comparison | delta | floor, as committed | floor, 3 repeats at 600 s | separates on the measured floor? |
+|---|---|---|---|---|
+| writer - control (10 min, 3 rounds each) | +1.67 ms | 8.19 ms | 17.68 ms | no |
+| pregrown - control (10 min, 3 rounds each) | +7.86 ms | 8.19 ms | 17.68 ms | no |
+| pregrown - writer (10 min, 3 rounds each) | +6.19 ms | 8.19 ms | 17.68 ms | no |
 
-**The withdrawal was correct.** The writer/pre-grown pair, the smallest of the three, is +6.19 ms against an 8.19 ms floor; the largest pair difference is 7.86 ms, still under it. The report that dropped the split did not lose a real effect - it declined to call a difference its protocol could not resolve, and the arithmetic now says so out loud.
+**The withdrawal was correct.** The smallest pair, writer - control, is +1.67 ms against an 8.19 ms floor; the largest, pregrown - control, is +7.86 ms, still under it. The report that dropped the split did not lose a real effect - it declined to call a difference its protocol could not resolve, and the arithmetic now says so out loud.
+
+**The two spreads are different quantities.** The 600 s set prices a 3-run comparison at **17.68 ms** (sd 7.80 ms); the committed nine arms price it at **8.19 ms** (pooled sd 3.61 ms), 2.2x wider.
+The set that measured it crossed a session break, so it is the wider floor of the two, and this report's own numbers above are the finer one. Both are real: what separates them is how long the host has to move while it is being measured, which is why a 10-minute comparison is planned on the wider number.
 
 Reading the other committed comparisons against the same standard:
 
@@ -67,8 +70,8 @@ Reading the other committed comparisons against the same standard:
 
 ## What this floor does not cover
 
-- **Day-to-day drift.** These repeats share one session, one boot, one power state. The second-session report (`results/bench-second-session.md`) moved a 10-user p95 from 18.19 to 17.35 ms and shed 4.4% at 50 users where the canonical run shed nothing, so the between-session floor is *wider* than this one. Treat this as a lower bound on the noise.
+- **Day-to-day drift.** These repeats share one session, one boot, one power state. The second-session report (`results/bench-second-session.md`) moved a 10-user p95 from 18.19 to 17.35 ms and shed 4.4% at 50 users where the canonical run shed nothing. Treat this as a lower bound on the noise.
 - **Other machines and operating systems.** L13 and L19 already say the absolute numbers do not transfer; the floor does not either.
-- **A different duration.** The floor is stated for the run length measured here. A shorter run has fewer requests to average drift over and a wider spread; the 600 s column is estimated from the committed runs rather than measured at that length.
+- **A different duration.** The floor is stated for 300 s per run. A shorter run has fewer requests to average drift over; a longer one has more time for the slow drift to act. The 600 s protocol is measured in its own report (`results/noise-floor-600.md`), and it is the wider floor of the two.
 - **Any comparison whose two arms differ in more than the code** - a different corpus, a different load model or a different machine needs its own repeat set.
 

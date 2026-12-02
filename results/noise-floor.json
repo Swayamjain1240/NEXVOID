@@ -3,7 +3,7 @@
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
     "corpus": "corpus/campus (18 documents, frozen at M1)",
-    "commit": "5652309",
+    "commit": "535fa4b",
     "regenerate_with": "python -m eval.run_eval"
   },
   "protocol": {
@@ -129,7 +129,20 @@
     "k7": [
       0.323,
       0.452
+    ],
+    "k10": [
+      0.258,
+      0.365
+    ],
+    "k14": [
+      0.218,
+      0.308
     ]
+  },
+  "measured_long": {
+    "sd": 7.8,
+    "runs": 5,
+    "mde3": 17.679
   },
   "committed": {
     "pooled_sd": 3.611,
@@ -140,21 +153,27 @@
         "delta": 1.67,
         "mde": 8.19,
         "separates": false,
-        "source": "results/soak-interleaved-cow.md"
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 17.68,
+        "separates_measured": false
       },
       {
         "comparison": "pregrown - control (10 min, 3 rounds each)",
         "delta": 7.86,
         "mde": 8.19,
         "separates": false,
-        "source": "results/soak-interleaved-cow.md"
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 17.68,
+        "separates_measured": false
       },
       {
         "comparison": "pregrown - writer (10 min, 3 rounds each)",
         "delta": 6.19,
         "mde": 8.19,
         "separates": false,
-        "source": "results/soak-interleaved-cow.md"
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 17.68,
+        "separates_measured": false
       }
     ]
   }

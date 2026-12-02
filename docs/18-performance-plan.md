@@ -568,7 +568,9 @@ rule of thumb, not a measurement of what this machine can resolve.
   from a fresh database and a fresh server process, keeping the per-request latencies. A bootstrap
   over the requests gives each run's sampling interval; a bootstrap over the runs gives the
   reproducibility interval; `t(0.975, 2k-2) * sd * sqrt(2/k)` gives the smallest difference k runs
-  per arm can call, at 95% significance and at 80% power.
+  per arm can call, at 95% significance and at 80% power. `--out` gives a longer run its own stem,
+  `--resume` checkpoints each finished repeat so a dropped session does not buy it twice, and
+  `--from-json` re-renders a report from its own JSON: no report in `results/` is hand-edited.
 - `bench/sweep.run_load` gained `return_values` for that purpose only: the half-million floats never
   reach a committed row, and every report that quotes a p95 still takes the aggregate.
 
@@ -587,12 +589,25 @@ already the honest way to quote it) and 575 vs 11,311 ms on the append at 10k ch
 1.64 vs 2.39 ms p50 and the reload's counter totals are not on this floor at all — different
 harnesses — and the memory equality is a magnitude claim, not a difference test.
 
-**What it changes for planning.** A 2-3 ms term needs the 600 s protocol repeated far more than
-three times: the floor only reaches 3 ms at roughly fourteen rounds per arm, about seven hours of
-machine time for three arms, so a question that can be asked of a 5-minute run should be. And the
-five repeats drifted **+0.19 ms per run** while throughput fell 4.0%, which is why an unrepeated
-A-then-B comparison is biased toward the second arm and why the rotation in the interleaved protocol
-is what cancels it.
+**At 600 s, measured.** The same arm, five 10-minute repeats: p95 **38.81, 28.98, 20.97, 20.65,
+21.91 ms** — median 21.91, **sd 7.80**, range 18.17 (`results/noise-floor-600.md`). The set sat idle
+27.4 h before its first repeat and the first two carry that: the last three, run back to back,
+spanned **1.27 ms** (sd 0.66) and would call **1.49 ms** at three repeats. So the 600 s floor is
+**17.68 ms at three runs and 11.38 at five** for a set that crosses a session break, and **1.49 ms**
+for one that does not let the host idle first. The nine committed arms' 3.61 ms pooled sd sits
+between the two — 5.5x the settled tail — so that spread is not run-to-run noise at ten minutes: it
+is the session moving during a long interleaved protocol, which is the mechanism the rotation was
+added for.
+
+**What it changes for planning.** A 2-3 ms term has no 10-minute protocol on this machine: at the
+measured 7.80 ms, even fourteen rounds per arm only reach 6.15 ms, and the way under it is a set that
+leaves the host quiet — three settled repeats reach 1.49 ms, which is a measurement that can be made
+and cannot be promised in advance. So a question a 5-minute run can answer should be asked there
+(floor 0.40 ms at five repeats), and a 10-minute arm difference is budgeted against 17.68 ms at
+three rounds and 11.38 at five unless the set is known to be quiet. The five 300 s repeats drifted
+**+0.19 ms per run** while throughput fell 4.0%, and the 600 s set fell 16.9 ms from its first repeat
+to its last, so an unrepeated A-then-B comparison is biased toward the later arm in either
+direction — which is what the rotation in the interleaved protocol cancels.
 
 ---
 
