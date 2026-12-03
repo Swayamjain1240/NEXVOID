@@ -114,13 +114,25 @@ def _transfer(sd: float, seconds: float) -> str:
             "the host has to move while it is being measured.")
 
 
-def _shorter(seconds: float) -> str:
-    """Which protocol has the finer floor, and the report that measures it."""
+def _shorter(seconds: float, sd: float, measured_sd: float | None,
+             long_stem: str | None) -> str:
+    """Which duration has the finer floor, the report that measures 600 s, and by how much."""
     if seconds >= 600:
         return ("The 300 s protocol is measured in `results/noise-floor.md`, and it is the finer "
                 "floor of the two: a quiet five-minute run has less time to move.")
-    return ("The 600 s protocol is measured in its own report "
-            "(`results/noise-floor-600.md`), and it is the wider floor of the two.")
+    if long_stem is None or measured_sd is None:
+        return ("No 600 s repeat set is in the tree, so the only floor here is this report's "
+                "own: the longer protocol has to be measured before its floor can be quoted.")
+    longer = resolve(measured_sd, 3)[0]
+    own = resolve(sd, 3)[0]
+    relation = "wider" if longer >= own else "narrower"
+    why = ("because the longer run gives the host more time to move while it is measured."
+           if relation == "wider" else
+           "so that set ran with the host quiet, and a floor measured that way is a property of "
+           "the session rather than of the protocol.")
+    return (f"The 600 s protocol is measured in `results/{long_stem}.md`, at **{longer:.2f} ms** "
+            f"for three runs against this set's **{own:.2f} ms**: it is the {relation} floor of "
+            f"the two, {why}")
 
 
 def _daily(gap: float) -> str:
@@ -205,6 +217,52 @@ def _measured_note(rows: list[dict], pooled: float, measured_sd: float | None,
             "which is why a 10-minute comparison is planned on the wider number.",
         ]
     return note
+
+
+def _pair(comparison: str) -> str:
+    return comparison.split(" (")[0]
+
+
+def _withdrawal(rows: list[dict]) -> list[str]:
+    """Whether the dropped split lost a real effect, decided by each pair against each floor."""
+    floor = rows[0]["mde"]
+    smallest = min(rows, key=lambda row: abs(row["delta"]))
+    largest = max(rows, key=lambda row: abs(row["delta"]))
+    called = [f"{_pair(row['comparison'])} {row['delta']:+.2f} ms"
+              for row in rows if row["separates"]]
+    measured = [f"{_pair(row['comparison'])} {row['delta']:+.2f} ms"
+                for row in rows if row.get("separates_measured")]
+    if called:
+        lines = [
+            "**The withdrawal is no longer supported.** " + "; ".join(called)
+            + f" against an {floor:.2f} ms floor: what was dropped as unresolvable is a "
+            "difference this protocol can call.",
+        ]
+    else:
+        lines = [
+            "**The withdrawal holds on the floor it was made on.** The smallest pair, "
+            f"{_pair(smallest['comparison'])}, is {smallest['delta']:+.2f} ms against an "
+            f"{floor:.2f} ms floor; the largest, {_pair(largest['comparison'])}, is "
+            f"{largest['delta']:+.2f} ms, still under it. The report that dropped the split "
+            "did not lose a real effect - it declined to call a difference its protocol could "
+            "not resolve, and the arithmetic now says so out loud.",
+        ]
+    if "mde_measured" not in rows[0]:
+        return lines
+    mfloor = rows[0]["mde_measured"]
+    if measured:
+        lines += [
+            f"On the measured floor it reads differently: {len(measured)} of the {len(rows)} "
+            f"pairs clear **{mfloor:.2f} ms** ({'; '.join(measured)}), so the dropped split "
+            "is a difference the floor it was made on could not resolve and the measured one "
+            "can - a question rather than a settled no-effect.",
+        ]
+    else:
+        lines += [
+            f"The measured floor is **{mfloor:.2f} ms**, and no pair clears it either, so the "
+            "withdrawal holds on both.",
+        ]
+    return lines
 
 
 def _committed_runs(stem: str, arm: str) -> list[dict]:
@@ -295,12 +353,18 @@ def measure(*, repeats: int, seconds: float, users: int,
     return runs, _summarise(runs)
 
 
-def _measured_long() -> dict | None:
-    """The 600 s repeat set, when it has been run: the measured floor for a long comparison."""
-    path = RESULTS / "noise-floor-600.json"
-    if not path.exists():
-        return None
-    return json.loads(path.read_text(encoding="utf-8"))
+# Whichever 600 s repeat set exists prices a finer report; the continuous one is preferred
+# because the mixed set crossed a 27.4 h session break before its first repeat.
+MEASURED_STEMS = ("noise-floor-600-continuous", "noise-floor-600")
+
+
+def _measured_long() -> tuple[dict | None, str | None]:
+    """The 600 s repeat set that prices a finer report, and the stem its report lives under."""
+    for stem in MEASURED_STEMS:
+        path = RESULTS / f"{stem}.json"
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8")), stem
+    return None, None
 
 
 def comparison_table(measured_sd: float | None = None) -> list[dict]:
@@ -502,7 +566,7 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
         "is in the table below, because that is the protocol the existing reports used.",
         "",
     ]
-    long_run = None if seconds >= 600 else _measured_long()
+    long_run, long_stem = (None, None) if seconds >= 600 else _measured_long()
     measured_sd, measured_runs = _measured_reference(seconds, k, sd, long_run)
     mde_measured = None if measured_sd is None else resolve(measured_sd, 3)[0]
     rows = comparison_table(measured_sd)
@@ -510,10 +574,8 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
             for arm in ("control", "writer", "pregrown")}
     pooled = math.sqrt(statistics.fmean([arms[arm]["sd"] ** 2 for arm in arms]))
     table = _measured_table(rows, measured_sd)
-    smallest = min(rows, key=lambda row: abs(row["delta"]))
-    largest = max(rows, key=lambda row: abs(row["delta"]))
     daily = _daily(gap)
-    shorter = _shorter(seconds)
+    shorter = _shorter(seconds, sd, measured_sd, long_stem)
     measured_note = _measured_note(rows, pooled, measured_sd, tail, tail_sd, gap)
     lines += [
         "## Which of the committed comparisons actually separate",
@@ -524,13 +586,7 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
         "",
         *table,
         "",
-        "**The withdrawal was correct.** The smallest pair, "
-        f"{smallest['comparison'].split(' (')[0]}, is {smallest['delta']:+.2f} ms against "
-        f"an {rows[0]['mde']:.2f} ms floor; the largest, "
-        f"{largest['comparison'].split(' (')[0]}, is {largest['delta']:+.2f} ms, "
-        "still under it. The "
-        "report that dropped the split did not lose a real effect - it declined to call a "
-        "difference its protocol could not resolve, and the arithmetic now says so out loud.",
+        *_withdrawal(rows),
         *measured_note,
         "",
         "Reading the other committed comparisons against the same standard:",
