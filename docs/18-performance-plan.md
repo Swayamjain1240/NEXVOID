@@ -606,7 +606,10 @@ runs and 0.86 at five**. The 27.4 h break, not the duration, was what made the m
 That quiet floor is still not the nine rotated arms' floor: **1.34 ms is 6.1x tighter than their own
 3.61 ms spread**, and each arm's rounds there sat minutes apart in a session that also ran the other
 two, so **8.19 ms stays the floor for their pairs** — the reports now print the back-to-back floor
-beside the withdrawn split and say that it cannot price it.
+beside the withdrawn split and say that it cannot price it. It stays in prose, not in a labelled
+column: a column next to "separates?" would read as the floor those verdicts were made on, and they
+were priced on 8.19 ms, so the 1.34 ms number is printed as another protocol's and the table keeps
+the three columns it was decided on. A reader who needs to quote it has the sentence that labels it.
 
 **What it changes for planning.** A 2-3 ms term needs the arms run back to back at 10 minutes: five
 continuous repeats reach **0.86 ms** at k=5 and **1.34 ms** at k=3, but rotated through a session

@@ -10,6 +10,10 @@ measured against.
 The third test also fixes a decision about `results/noise-floor.md`: the measured floor stays in
 prose and is not a labelled column. A column beside "separates?" would read as the floor the
 verdicts were made on, and that is the one thing this protocol says it is not.
+
+`--resume` is checked too: a checkpoint written under another protocol (a different repeat count,
+duration or user count) is refused instead of being continued, because those runs answer a different
+question and their p95s do not belong in this set's spread.
 """
 
 from __future__ import annotations
@@ -17,6 +21,8 @@ from __future__ import annotations
 import json
 import statistics
 from pathlib import Path
+
+import pytest
 
 from bench import noise
 
@@ -130,3 +136,19 @@ def test_report_calls_every_pair_that_clears_the_floor(tmp_path, monkeypatch):
     assert "| writer - control (10 min, 3 rounds each) | +180.00 ms |" in report
     assert "| no |" not in report.split("## Which of the committed comparisons")[1].split(
         "Reading the other committed comparisons")[0]
+
+
+def test_resume_refuses_a_checkpoint_from_another_protocol(tmp_path):
+    """A checkpoint answers one protocol; resuming it under another would merge two sets."""
+    partial = tmp_path / "noise-fixture.partial.json"
+    kept = {"repeats": 5, "seconds": 300.0, "users": 50}
+    partial.write_text(json.dumps({"protocol": kept, "runs": []}), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as refused:
+        noise.measure(repeats=5, seconds=300.0, users=10, partial=partial)
+
+    message = str(refused.value)
+    assert "checkpointed under" in message
+    assert "'users': 50" in message
+    # Refused before running anything, so the checkpoint is left exactly as it was.
+    assert json.loads(partial.read_text(encoding="utf-8"))["protocol"] == kept
