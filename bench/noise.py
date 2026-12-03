@@ -99,6 +99,114 @@ def resolve(sd: float, k: int) -> tuple[float, float]:
     return _t(T975, df) * standard_error, (_t(T975, df) + _t(T80, df)) * standard_error
 
 
+def _yes(called: bool) -> str:
+    return "**yes**" if called else "no"
+
+
+def _transfer(sd: float, seconds: float) -> str:
+    """Why a 10-minute comparison is priced on its own numbers, and how far from 300 s."""
+    if seconds < 600:
+        return ("The 300 s floor does not transfer to a 10-minute comparison: at that length the "
+                "committed nine arms spread differently (next section), so the longer protocol "
+                "has to be priced on its own numbers.")
+    return ("This set's own numbers are the price of a 10-minute comparison, and they are "
+            f"{sd / 0.28:.0f}x the 300 s floor of 0.40 ms: the longer the run, the more time "
+            "the host has to move while it is being measured.")
+
+
+def _shorter(seconds: float) -> str:
+    """Which protocol has the finer floor, and the report that measures it."""
+    if seconds >= 600:
+        return ("The 300 s protocol is measured in `results/noise-floor.md`, and it is the finer "
+                "floor of the two: a quiet five-minute run has less time to move.")
+    return ("The 600 s protocol is measured in its own report "
+            "(`results/noise-floor-600.md`), and it is the wider floor of the two.")
+
+
+def _daily(gap: float) -> str:
+    """Whether this set's own repeats already crossed a session break."""
+    if gap <= 120.0:
+        return ("- **Day-to-day drift.** These repeats share one session, one boot, one power "
+                "state. The second-session report (`results/bench-second-session.md`) moved a "
+                "10-user p95 from 18.19 to 17.35 ms and shed 4.4% at 50 users where the "
+                "canonical run shed nothing. Treat this as a lower bound on the noise.")
+    return (f"- **Day-to-day drift.** This set already crosses one: {gap / 60:.1f} h idle "
+            "between two of its repeats, so its sd contains a session break and is the wider "
+            "floor. The second-session report (`results/bench-second-session.md`) moved a 10-user "
+            "p95 from 18.19 to 17.35 ms and shed 4.4% at 50 users where the canonical run shed "
+            "nothing. A floor that does not cross a break is a lower bound on the noise, not the "
+            "noise itself.")
+
+
+def _measured_reference(seconds: float, k: int, sd: float,
+                        long_run: dict | None) -> tuple[float | None, int]:
+    """The sd and run count of the 600 s set, for a report rendered at a finer duration."""
+    if seconds >= 600:
+        return sd, k
+    if long_run is None:
+        return None, 0
+    return long_run["stats"]["sd"], long_run["stats"]["runs"]
+
+
+def _measured_table(rows: list[dict], measured_sd: float | None) -> list[str]:
+    """The committed comparisons against the floor they had, and against 600 s."""
+    if measured_sd is None:
+        return [
+            "| comparison | delta | floor (3 runs) | separates? |",
+            "|---|---|---|---|",
+        ] + [
+            f"| {row['comparison']} | {row['delta']:+.2f} ms | {row['mde']:.2f} ms | "
+            f"{_yes(row['separates'])} |"
+            for row in rows
+        ]
+    return [
+        "| comparison | delta | floor, as committed | floor, 3 repeats at 600 s | "
+        "separates on the measured floor? |",
+        "|---|---|---|---|---|",
+    ] + [
+        f"| {row['comparison']} | {row['delta']:+.2f} ms | {row['mde']:.2f} ms | "
+        f"{row['mde_measured']:.2f} ms | "
+        f"{_yes(row['separates_measured'])} |"
+        for row in rows
+    ]
+
+
+def _measured_note(rows: list[dict], pooled: float, measured_sd: float | None,
+                   tail: list[float], tail_sd: float, gap: float) -> list[str]:
+    """How the 600 s spread and the committed one differ; empty at 600 s."""
+    if measured_sd is None:
+        return []
+    note = [
+        "",
+        f"**The two spreads are different quantities.** The 600 s set prices a 3-run "
+        f"comparison at **{resolve(measured_sd, 3)[0]:.2f} ms** (sd {measured_sd:.2f} ms); the "
+        f"committed nine arms price it at **{rows[0]['mde']:.2f} ms** (pooled sd {pooled:.2f} ms), "
+        f"{measured_sd / pooled:.1f}x "
+        f"{'wider' if measured_sd >= pooled else 'narrower'}.",
+    ]
+    if measured_sd >= pooled and len(tail) == 3 and gap > 120.0:
+        note += [
+            f"Nearly all of that gap is the {gap / 60:.1f} h the host sat idle before the "
+            f"set's first repeat: its last three, run back to back, spread "
+            f"{max(tail) - min(tail):.2f} ms (sd {tail_sd:.2f}) and would call "
+            f"{resolve(tail_sd, 3)[0]:.2f} ms. So the committed {pooled:.2f} ms sits between "
+            f"the two - {pooled / tail_sd:.1f}x the settled tail and well under this set's own "
+            f"{measured_sd:.2f} ms - which is the answer this floor was built to give: a "
+            "spread of a few milliseconds across three rounds is not run-to-run noise, it is "
+            "the session moving, and rotating three rounds does not remove all of it. A "
+            "10-minute comparison should be planned on the wider number, and a pair that "
+            "clears one floor and not the other is a question, not a finding.",
+        ]
+    elif measured_sd >= pooled:
+        note += [
+            "The set that measured it crossed a session break, so it is the wider floor of "
+            "the two, and this report's own numbers above are the finer one. Both are real: "
+            "what separates them is how long the host has to move while it is being measured, "
+            "which is why a 10-minute comparison is planned on the wider number.",
+        ]
+    return note
+
+
 def _committed_runs(stem: str, arm: str) -> list[dict]:
     rows = []
     for path in sorted(RESULTS.glob(f"soak-{arm}-{stem}-r*.json")):
@@ -311,13 +419,7 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
         "milliseconds between two arms measured that way is not run-to-run noise - it is the "
         "session, and the set above is the honest price of ignoring that.",
     ]
-    transfer = (("This set's own numbers are the price of a 10-minute comparison, and they are "
-                 f"{sd / 0.28:.0f}x the 300 s floor of 0.40 ms: the longer the run, the more time "
-                 "the host has to move while it is being measured.")
-                if seconds >= 600 else
-                "The 300 s floor does not transfer to a 10-minute comparison: at that length the "
-                "committed nine arms spread differently (next section), so the longer protocol "
-                "has to be priced on its own numbers.")
+    transfer = _transfer(sd, seconds)
     lines = [
         "# The noise floor (M34): the same soak, repeated, and the difference it can call",
         "",
@@ -401,84 +503,18 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
         "",
     ]
     long_run = None if seconds >= 600 else _measured_long()
-    measured_sd = sd if seconds >= 600 else (long_run["stats"]["sd"] if long_run else None)
-    measured_runs = k if seconds >= 600 else (long_run["stats"]["runs"] if long_run else 0)
-    mde_measured = resolve(measured_sd, 3)[0] if measured_sd is not None else None
+    measured_sd, measured_runs = _measured_reference(seconds, k, sd, long_run)
+    mde_measured = None if measured_sd is None else resolve(measured_sd, 3)[0]
     rows = comparison_table(measured_sd)
     arms = {arm: _arm_stats(_committed_runs("interleaved-cow", arm))
             for arm in ("control", "writer", "pregrown")}
     pooled = math.sqrt(statistics.fmean([arms[arm]["sd"] ** 2 for arm in arms]))
-    if measured_sd is None:
-        table = ["| comparison | delta | floor (3 runs) | separates? |", "|---|---|---|---|"] + [
-            f"| {row['comparison']} | {row['delta']:+.2f} ms | {row['mde']:.2f} ms | "
-            f"{'**yes**' if row['separates'] else 'no'} |"
-            for row in rows
-        ]
-    else:
-        table = [
-            "| comparison | delta | floor, as committed | floor, 3 repeats at 600 s | "
-            "separates on the measured floor? |",
-            "|---|---|---|---|---|",
-        ] + [
-            f"| {row['comparison']} | {row['delta']:+.2f} ms | {row['mde']:.2f} ms | "
-            f"{row['mde_measured']:.2f} ms | "
-            f"{'**yes**' if row['separates_measured'] else 'no'} |"
-            for row in rows
-        ]
+    table = _measured_table(rows, measured_sd)
     smallest = min(rows, key=lambda row: abs(row["delta"]))
     largest = max(rows, key=lambda row: abs(row["delta"]))
-    if gap > 120.0:
-        daily = (
-            f"- **Day-to-day drift.** This set already crosses one: {gap / 60:.1f} h idle "
-            "between two of its repeats, so its sd contains a session break and is the wider "
-            "floor. The second-session report (`results/bench-second-session.md`) moved a 10-user "
-            "p95 from 18.19 to 17.35 ms and shed 4.4% at 50 users where the canonical run shed "
-            "nothing. A floor that does not cross a break is a lower bound on the noise, not the "
-            "noise itself."
-        )
-    else:
-        daily = (
-            "- **Day-to-day drift.** These repeats share one session, one boot, one power state. "
-            "The second-session report (`results/bench-second-session.md`) moved a 10-user p95 "
-            "from 18.19 to 17.35 ms and shed 4.4% at 50 users where the canonical run shed "
-            "nothing. Treat this as a lower bound on the noise."
-        )
-    shorter = (("The 300 s protocol is measured in `results/noise-floor.md`, and it is the finer "
-                "floor of the two: a quiet five-minute run has less time to move.")
-               if seconds >= 600 else
-               "The 600 s protocol is measured in its own report "
-               "(`results/noise-floor-600.md`), and it is the wider floor of the two.")
-    if measured_sd is None:
-        measured_note = []
-    else:
-        measured_note = [
-            "",
-            f"**The two spreads are different quantities.** The 600 s set prices a 3-run "
-            f"comparison at **{mde_measured:.2f} ms** (sd {measured_sd:.2f} ms); the committed "
-            f"nine arms price it at **{rows[0]['mde']:.2f} ms** (pooled sd {pooled:.2f} ms), "
-            f"{measured_sd / pooled:.1f}x "
-            f"{'wider' if measured_sd >= pooled else 'narrower'}.",
-        ]
-        if measured_sd >= pooled and len(tail) == 3 and gap > 120.0:
-            measured_note += [
-                f"Nearly all of that gap is the {gap / 60:.1f} h the host sat idle before the "
-                f"set's first repeat: its last three, run back to back, spread "
-                f"{max(tail) - min(tail):.2f} ms (sd {tail_sd:.2f}) and would call "
-                f"{resolve(tail_sd, 3)[0]:.2f} ms. So the committed {pooled:.2f} ms sits between "
-                f"the two - {pooled / tail_sd:.1f}x the settled tail and well under this set's own "
-                f"{measured_sd:.2f} ms - which is the answer this floor was built to give: a "
-                "spread of a few milliseconds across three rounds is not run-to-run noise, it is "
-                "the session moving, and rotating three rounds does not remove all of it. A "
-                "10-minute comparison should be planned on the wider number, and a pair that "
-                "clears one floor and not the other is a question, not a finding.",
-            ]
-        else:
-            measured_note += [
-                "The set that measured it crossed a session break, so it is the wider floor of "
-                "the two, and this report's own numbers above are the finer one. Both are real: "
-                "what separates them is how long the host has to move while it is being measured, "
-                "which is why a 10-minute comparison is planned on the wider number.",
-            ]
+    daily = _daily(gap)
+    shorter = _shorter(seconds)
+    measured_note = _measured_note(rows, pooled, measured_sd, tail, tail_sd, gap)
     lines += [
         "## Which of the committed comparisons actually separate",
         "",
