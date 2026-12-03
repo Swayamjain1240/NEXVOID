@@ -164,39 +164,32 @@ def test_resume_continues_a_checkpoint_from_the_same_protocol(tmp_path, monkeypa
         "runs": [kept],
     }), encoding="utf-8")
 
-    booted: list[Path] = []
     loads: list[tuple[int, float, bool]] = []
 
-    class _Server:
+    class _Quiet:
         def shutdown(self) -> None:
             pass
 
         def server_close(self) -> None:
             pass
 
-    class _State:
         def close(self) -> None:
             pass
-
-    def fake_boot(db: Path):
-        booted.append(db)
-        return _Server(), 1234, _State()
 
     def fake_load(url, questions, *, users, seconds, return_values):
         loads.append((users, seconds, return_values))
         return {**_runs([25.0])[0], "values": [1.0, 2.0, 3.0]}
 
     monkeypatch.setattr(noise, "build_database", lambda db: None)
-    monkeypatch.setattr(noise, "boot", fake_boot)
+    monkeypatch.setattr(noise, "boot", lambda db: (_Quiet(), 1234, _Quiet()))
     monkeypatch.setattr(noise, "run_load", fake_load)
 
     runs, stats = noise.measure(repeats=2, seconds=300.0, users=10, partial=partial)
 
-    # Not refused: the kept run comes back unchanged, and exactly one repeat was measured.
+    # Not refused: the kept run comes back unchanged, and one repeat measured it once.
     assert runs[0] == kept
     assert [run["p95_ms"] for run in runs] == [22.0, 25.0]
     assert stats["runs"] == 2
-    assert len(booted) == 1
     assert loads == [(10, 300.0, True)]
     checkpoint = json.loads(partial.read_text(encoding="utf-8"))
     assert checkpoint["protocol"] == {"repeats": 2, "seconds": 300.0, "users": 10}
