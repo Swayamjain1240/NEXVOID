@@ -140,9 +140,9 @@
     ]
   },
   "measured_long": {
-    "sd": 7.8,
+    "sd": 0.593,
     "runs": 5,
-    "mde3": 17.679
+    "mde3": 1.344
   },
   "committed": {
     "pooled_sd": 3.611,
@@ -154,8 +154,9 @@
         "mde": 8.19,
         "separates": false,
         "source": "results/soak-interleaved-cow.md",
-        "mde_measured": 17.68,
-        "separates_measured": false
+        "mde_measured": 1.34,
+        "separates_measured": true,
+        "measured_applies": false
       },
       {
         "comparison": "pregrown - control (10 min, 3 rounds each)",
@@ -163,8 +164,9 @@
         "mde": 8.19,
         "separates": false,
         "source": "results/soak-interleaved-cow.md",
-        "mde_measured": 17.68,
-        "separates_measured": false
+        "mde_measured": 1.34,
+        "separates_measured": true,
+        "measured_applies": false
       },
       {
         "comparison": "pregrown - writer (10 min, 3 rounds each)",
@@ -172,8 +174,9 @@
         "mde": 8.19,
         "separates": false,
         "source": "results/soak-interleaved-cow.md",
-        "mde_measured": 17.68,
-        "separates_measured": false
+        "mde_measured": 1.34,
+        "separates_measured": true,
+        "measured_applies": false
       }
     ]
   }

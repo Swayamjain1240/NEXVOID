@@ -1,0 +1,193 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "a0fbacf",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "protocol": {
+    "repeats": 5,
+    "seconds": 600.0,
+    "users": 10,
+    "arm": "control",
+    "cache": "off",
+    "think_ms": 0
+  },
+  "runs": [
+    {
+      "requests": 567627,
+      "served": 567627,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.876,
+      "p95_ms": 20.961,
+      "p99_ms": 29.359,
+      "rps": 946.2,
+      "samples": 567627,
+      "bootstrap": [
+        20.803,
+        20.933,
+        21.075
+      ],
+      "started": "2026-12-03T19:15:02",
+      "finished": "2026-12-03T19:25:06"
+    },
+    {
+      "requests": 578416,
+      "served": 578416,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.049,
+      "p95_ms": 22.34,
+      "p99_ms": 30.361,
+      "rps": 963.9,
+      "samples": 578416,
+      "bootstrap": [
+        22.254,
+        22.404,
+        22.524
+      ],
+      "started": "2026-12-03T19:25:06",
+      "finished": "2026-12-03T19:35:10"
+    },
+    {
+      "requests": 575328,
+      "served": 575328,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.118,
+      "p95_ms": 22.315,
+      "p99_ms": 30.427,
+      "rps": 958.8,
+      "samples": 575328,
+      "bootstrap": [
+        22.257,
+        22.386,
+        22.541
+      ],
+      "started": "2026-12-03T19:35:10",
+      "finished": "2026-12-03T19:45:13"
+    },
+    {
+      "requests": 579267,
+      "served": 579267,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.016,
+      "p95_ms": 22.326,
+      "p99_ms": 30.368,
+      "rps": 965.4,
+      "samples": 579267,
+      "bootstrap": [
+        22.165,
+        22.296,
+        22.444
+      ],
+      "started": "2026-12-03T19:45:13",
+      "finished": "2026-12-03T19:55:16"
+    },
+    {
+      "requests": 580274,
+      "served": 580274,
+      "shed": 0,
+      "failures": 0,
+      "p50_ms": 9.072,
+      "p95_ms": 21.89,
+      "p99_ms": 29.575,
+      "rps": 967.0,
+      "samples": 580274,
+      "bootstrap": [
+        21.667,
+        21.804,
+        21.939
+      ],
+      "started": "2026-12-03T19:55:16",
+      "finished": "2026-12-03T20:05:20"
+    }
+  ],
+  "stats": {
+    "runs": 5,
+    "median": 22.315,
+    "sd": 0.593,
+    "min": 20.961,
+    "max": 22.34,
+    "range": 1.379,
+    "session_ci": [
+      20.961,
+      22.34
+    ],
+    "rps": [
+      946.2,
+      963.9,
+      958.8,
+      965.4,
+      967.0
+    ],
+    "bootstrap_width": 0.275,
+    "range_over_width": 5.01
+  },
+  "mde": {
+    "k3": [
+      1.344,
+      1.8
+    ],
+    "k5": [
+      0.865,
+      1.198
+    ],
+    "k7": [
+      0.691,
+      0.967
+    ],
+    "k10": [
+      0.553,
+      0.781
+    ],
+    "k14": [
+      0.468,
+      0.66
+    ]
+  },
+  "measured_long": {
+    "sd": 0.593,
+    "runs": 5,
+    "mde3": 1.344
+  },
+  "committed": {
+    "pooled_sd": 3.611,
+    "mde3": 8.19,
+    "rows": [
+      {
+        "comparison": "writer - control (10 min, 3 rounds each)",
+        "delta": 1.67,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 1.34,
+        "separates_measured": true,
+        "measured_applies": false
+      },
+      {
+        "comparison": "pregrown - control (10 min, 3 rounds each)",
+        "delta": 7.86,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 1.34,
+        "separates_measured": true,
+        "measured_applies": false
+      },
+      {
+        "comparison": "pregrown - writer (10 min, 3 rounds each)",
+        "delta": 6.19,
+        "mde": 8.19,
+        "separates": false,
+        "source": "results/soak-interleaved-cow.md",
+        "mde_measured": 1.34,
+        "separates_measured": true,
+        "measured_applies": false
+      }
+    ]
+  }
+}

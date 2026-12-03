@@ -165,7 +165,8 @@
         "separates": false,
         "source": "results/soak-interleaved-cow.md",
         "mde_measured": 17.68,
-        "separates_measured": false
+        "separates_measured": false,
+        "measured_applies": true
       },
       {
         "comparison": "pregrown - control (10 min, 3 rounds each)",
@@ -174,7 +175,8 @@
         "separates": false,
         "source": "results/soak-interleaved-cow.md",
         "mde_measured": 17.68,
-        "separates_measured": false
+        "separates_measured": false,
+        "measured_applies": true
       },
       {
         "comparison": "pregrown - writer (10 min, 3 rounds each)",
@@ -183,7 +185,8 @@
         "separates": false,
         "source": "results/soak-interleaved-cow.md",
         "mde_measured": 17.68,
-        "separates_measured": false
+        "separates_measured": false,
+        "measured_applies": true
       }
     ]
   }

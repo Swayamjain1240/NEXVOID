@@ -57,7 +57,8 @@ The nine 10-minute arms (`results/soak-interleaved-cow.md`) have a pooled within
 | pregrown - control (10 min, 3 rounds each) | +7.86 ms | 8.19 ms | 17.68 ms | no |
 | pregrown - writer (10 min, 3 rounds each) | +6.19 ms | 8.19 ms | 17.68 ms | no |
 
-**The withdrawal was correct.** The smallest pair, writer - control, is +1.67 ms against an 8.19 ms floor; the largest, pregrown - control, is +7.86 ms, still under it. The report that dropped the split did not lose a real effect - it declined to call a difference its protocol could not resolve, and the arithmetic now says so out loud.
+**The withdrawal holds on the floor it was made on.** The smallest pair, writer - control, is +1.67 ms against an 8.19 ms floor; the largest, pregrown - control, is +7.86 ms, still under it. The report that dropped the split did not lose a real effect - it declined to call a difference its protocol could not resolve, and the arithmetic now says so out loud.
+The measured floor is **17.68 ms**, and no pair clears it either, so the withdrawal holds on both.
 
 **The two spreads are different quantities.** The 600 s set prices a 3-run comparison at **17.68 ms** (sd 7.80 ms); the committed nine arms price it at **8.19 ms** (pooled sd 3.61 ms), 2.2x wider.
 Nearly all of that gap is the 27.4 h the host sat idle before the set's first repeat: its last three, run back to back, spread 1.27 ms (sd 0.66) and would call 1.49 ms. So the committed 3.61 ms sits between the two - 5.5x the settled tail and well under this set's own 7.80 ms - which is the answer this floor was built to give: a spread of a few milliseconds across three rounds is not run-to-run noise, it is the session moving, and rotating three rounds does not remove all of it. A 10-minute comparison should be planned on the wider number, and a pair that clears one floor and not the other is a question, not a finding.

@@ -188,13 +188,27 @@ def _measured_note(rows: list[dict], pooled: float, measured_sd: float | None,
     """How the 600 s spread and the committed one differ; empty at 600 s."""
     if measured_sd is None:
         return []
+    mde_measured = resolve(measured_sd, 3)[0]
+    if measured_sd < pooled:
+        return [
+            "",
+            f"**The two spreads are different quantities.** The 600 s set prices a 3-run "
+            f"comparison at **{mde_measured:.2f} ms** (sd {measured_sd:.2f} ms); the committed "
+            f"nine arms price it at **{rows[0]['mde']:.2f} ms** (pooled sd {pooled:.2f} ms), "
+            f"{pooled / measured_sd:.1f}x wider. That is not the same protocol: the 600 s set "
+            "ran the same arm back to back inside the hour, while each of the nine was rotated "
+            "through a session that also ran the other two, so its rounds sat minutes apart. A "
+            "floor measured on back-to-back repeats cannot price a rotated comparison - it would "
+            f"call a difference of {mde_measured:.2f} ms that the arms' own {pooled:.2f} ms "
+            f"spread cannot support - so **{rows[0]['mde']:.2f} ms** stays the floor for these "
+            f"pairs, and {mde_measured:.2f} ms is the floor for a set run back to back.",
+        ]
     note = [
         "",
         f"**The two spreads are different quantities.** The 600 s set prices a 3-run "
-        f"comparison at **{resolve(measured_sd, 3)[0]:.2f} ms** (sd {measured_sd:.2f} ms); the "
-        f"committed nine arms price it at **{rows[0]['mde']:.2f} ms** (pooled sd {pooled:.2f} ms), "
-        f"{measured_sd / pooled:.1f}x "
-        f"{'wider' if measured_sd >= pooled else 'narrower'}.",
+        f"comparison at **{mde_measured:.2f} ms** (sd {measured_sd:.2f} ms); the committed "
+        f"nine arms price it at **{rows[0]['mde']:.2f} ms** (pooled sd {pooled:.2f} ms), "
+        f"{measured_sd / pooled:.1f}x wider.",
     ]
     if measured_sd >= pooled and len(tail) == 3 and gap > 120.0:
         note += [
@@ -250,7 +264,13 @@ def _withdrawal(rows: list[dict]) -> list[str]:
     if "mde_measured" not in rows[0]:
         return lines
     mfloor = rows[0]["mde_measured"]
-    if measured:
+    if not rows[0]["measured_applies"]:
+        lines += [
+            f"The measured floor is **{mfloor:.2f} ms**, and it does not price these pairs: it "
+            "was measured on back-to-back repeats, while the arms were rotated through a session "
+            "that ran the other two, so the split stays dropped on their own floor.",
+        ]
+    elif measured:
         lines += [
             f"On the measured floor it reads differently: {len(measured)} of the {len(rows)} "
             f"pairs clear **{mfloor:.2f} ms** ({'; '.join(measured)}), so the dropped split "
@@ -388,6 +408,9 @@ def comparison_table(measured_sd: float | None = None) -> list[dict]:
             mde_measured = resolve(measured_sd, 3)[0]
             row["mde_measured"] = round(mde_measured, 2)
             row["separates_measured"] = abs(delta) > mde_measured
+            # A floor measured on back-to-back repeats can only price a rotated comparison if it
+            # is at least as wide as the arms' own spread; a tighter one is another protocol's.
+            row["measured_applies"] = measured_sd >= pooled
         rows.append(row)
     return rows
 
@@ -421,7 +444,10 @@ def _continuity(runs: list[dict]) -> list[str]:
 
 
 def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
-                 stem: str = "noise-floor") -> None:
+                 stem: str = "noise-floor", measured_provenance: dict | None = None) -> None:
+    # A report rendered from a run set keeps that set's provenance: re-rendering must not claim
+    # this commit measured runs it did not.
+    header = measured_provenance or provenance()
     k = len(runs)
     sd = stats["sd"]
     mde1, power1 = resolve(sd, max(k, 2))
@@ -489,7 +515,7 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
         "",
         f"Command: `python -m bench.noise --repeats {k} --seconds {seconds:.0f} --users {users}"
         + ("" if stem == "noise-floor" else f" --out {stem}")
-        + f"` · commit `{provenance()['commit']}`",
+        + f"` · commit `{header['commit']}`",
         "",
         "The same arm, run repeatedly: control, 10 users, no think time (the saturation model), a "
         "fresh database and a fresh server process per run, and the same 24 frozen questions "
@@ -573,7 +599,8 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
     arms = {arm: _arm_stats(_committed_runs("interleaved-cow", arm))
             for arm in ("control", "writer", "pregrown")}
     pooled = math.sqrt(statistics.fmean([arms[arm]["sd"] ** 2 for arm in arms]))
-    table = _measured_table(rows, measured_sd)
+    prices = measured_sd is not None and rows[0].get("measured_applies", False)
+    table = _measured_table(rows, measured_sd if prices else None)
     daily = _daily(gap)
     shorter = _shorter(seconds, sd, measured_sd, long_stem)
     measured_note = _measured_note(rows, pooled, measured_sd, tail, tail_sd, gap)
@@ -626,7 +653,7 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
         "",
     ]
     payload = {
-        "provenance": provenance(),
+        "provenance": header,
         "protocol": {"repeats": k, "seconds": seconds, "users": users, "arm": "control",
                      "cache": "off", "think_ms": 0},
         "runs": runs,
@@ -668,7 +695,8 @@ def main() -> int:
     if args.from_json:
         payload = json.loads(Path(args.from_json).read_text(encoding="utf-8"))
         write_report(payload["runs"], _summarise(payload["runs"]), seconds=args.seconds,
-                     users=args.users, stem=args.out)
+                     users=args.users, stem=args.out,
+                     measured_provenance=payload.get("provenance"))
         return 0
     partial = RESULTS / f"{args.out}.partial.json" if args.resume else None
     runs, stats = measure(repeats=args.repeats, seconds=args.seconds, users=args.users,

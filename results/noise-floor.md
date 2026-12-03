@@ -47,16 +47,16 @@ The same arithmetic applied to the nine committed 10-minute runs (three rounds p
 
 The nine 10-minute arms (`results/soak-interleaved-cow.md`) have a pooled within-arm sd of **3.61 ms** over their three rounds each at 600 s, so a 3-run comparison on this machine can call a difference of **8.19 ms** and no smaller.
 
-| comparison | delta | floor, as committed | floor, 3 repeats at 600 s | separates on the measured floor? |
-|---|---|---|---|---|
-| writer - control (10 min, 3 rounds each) | +1.67 ms | 8.19 ms | 17.68 ms | no |
-| pregrown - control (10 min, 3 rounds each) | +7.86 ms | 8.19 ms | 17.68 ms | no |
-| pregrown - writer (10 min, 3 rounds each) | +6.19 ms | 8.19 ms | 17.68 ms | no |
+| comparison | delta | floor (3 runs) | separates? |
+|---|---|---|---|
+| writer - control (10 min, 3 rounds each) | +1.67 ms | 8.19 ms | no |
+| pregrown - control (10 min, 3 rounds each) | +7.86 ms | 8.19 ms | no |
+| pregrown - writer (10 min, 3 rounds each) | +6.19 ms | 8.19 ms | no |
 
-**The withdrawal was correct.** The smallest pair, writer - control, is +1.67 ms against an 8.19 ms floor; the largest, pregrown - control, is +7.86 ms, still under it. The report that dropped the split did not lose a real effect - it declined to call a difference its protocol could not resolve, and the arithmetic now says so out loud.
+**The withdrawal holds on the floor it was made on.** The smallest pair, writer - control, is +1.67 ms against an 8.19 ms floor; the largest, pregrown - control, is +7.86 ms, still under it. The report that dropped the split did not lose a real effect - it declined to call a difference its protocol could not resolve, and the arithmetic now says so out loud.
+The measured floor is **1.34 ms**, and it does not price these pairs: it was measured on back-to-back repeats, while the arms were rotated through a session that ran the other two, so the split stays dropped on their own floor.
 
-**The two spreads are different quantities.** The 600 s set prices a 3-run comparison at **17.68 ms** (sd 7.80 ms); the committed nine arms price it at **8.19 ms** (pooled sd 3.61 ms), 2.2x wider.
-The set that measured it crossed a session break, so it is the wider floor of the two, and this report's own numbers above are the finer one. Both are real: what separates them is how long the host has to move while it is being measured, which is why a 10-minute comparison is planned on the wider number.
+**The two spreads are different quantities.** The 600 s set prices a 3-run comparison at **1.34 ms** (sd 0.59 ms); the committed nine arms price it at **8.19 ms** (pooled sd 3.61 ms), 6.1x wider. That is not the same protocol: the 600 s set ran the same arm back to back inside the hour, while each of the nine was rotated through a session that also ran the other two, so its rounds sat minutes apart. A floor measured on back-to-back repeats cannot price a rotated comparison - it would call a difference of 1.34 ms that the arms' own 3.61 ms spread cannot support - so **8.19 ms** stays the floor for these pairs, and 1.34 ms is the floor for a set run back to back.
 
 Reading the other committed comparisons against the same standard:
 
@@ -72,6 +72,6 @@ Reading the other committed comparisons against the same standard:
 
 - **Day-to-day drift.** These repeats share one session, one boot, one power state. The second-session report (`results/bench-second-session.md`) moved a 10-user p95 from 18.19 to 17.35 ms and shed 4.4% at 50 users where the canonical run shed nothing. Treat this as a lower bound on the noise.
 - **Other machines and operating systems.** L13 and L19 already say the absolute numbers do not transfer; the floor does not either.
-- **A different duration.** The floor is stated for 300 s per run. A shorter run has fewer requests to average drift over; a longer one has more time for the slow drift to act. The 600 s protocol is measured in its own report (`results/noise-floor-600.md`), and it is the wider floor of the two.
+- **A different duration.** The floor is stated for 300 s per run. A shorter run has fewer requests to average drift over; a longer one has more time for the slow drift to act. The 600 s protocol is measured in `results/noise-floor-600-continuous.md`, at **1.34 ms** for three runs against this set's **0.63 ms**: it is the wider floor of the two, because the longer run gives the host more time to move while it is measured.
 - **Any comparison whose two arms differ in more than the code** - a different corpus, a different load model or a different machine needs its own repeat set.
 

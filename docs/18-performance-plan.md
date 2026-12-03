@@ -599,12 +599,22 @@ between the two — 5.5x the settled tail — so that spread is not run-to-run n
 is the session moving during a long interleaved protocol, which is the mechanism the rotation was
 added for.
 
-**What it changes for planning.** A 2-3 ms term has no 10-minute protocol on this machine: at the
-measured 7.80 ms, even fourteen rounds per arm only reach 6.15 ms, and the way under it is a set that
-leaves the host quiet — three settled repeats reach 1.49 ms, which is a measurement that can be made
-and cannot be promised in advance. So a question a 5-minute run can answer should be asked there
-(floor 0.40 ms at five repeats), and a 10-minute arm difference is budgeted against 17.68 ms at
-three rounds and 11.38 at five unless the set is known to be quiet. The five 300 s repeats drifted
+**Run back to back, the same arm is quiet.** Five 10-minute repeats in one continuous session
+(`results/noise-floor-600-continuous.md`): p95 **20.96, 22.34, 22.32, 22.33, 21.89 ms** — median
+22.32, **sd 0.59**, range **1.38** — so the 600 s floor with no idle first is **1.34 ms at three
+runs and 0.86 at five**. The 27.4 h break, not the duration, was what made the mixed set read 7.80.
+That quiet floor is still not the nine rotated arms' floor: **1.34 ms is 6.1x tighter than their own
+3.61 ms spread**, and each arm's rounds there sat minutes apart in a session that also ran the other
+two, so **8.19 ms stays the floor for their pairs** — the reports now print the back-to-back floor
+beside the withdrawn split and say that it cannot price it.
+
+**What it changes for planning.** A 2-3 ms term needs the arms run back to back at 10 minutes: five
+continuous repeats reach **0.86 ms** at k=5 and **1.34 ms** at k=3, but rotated through a session
+the floor is **8.19 ms**, so a 2-3 ms term is callable only in the back-to-back protocol and never
+in the rotated one. So a question a 5-minute run can answer should be asked there
+(floor 0.40 ms at five repeats), and a 10-minute arm difference is budgeted against **1.34 ms at
+three rounds and 0.86 at five** when the arms run back to back, and against **8.19 ms** when they are
+rotated through a session that also runs the other arms. The five 300 s repeats drifted
 **+0.19 ms per run** while throughput fell 4.0%, and the 600 s set fell 16.9 ms from its first repeat
 to its last, so an unrepeated A-then-B comparison is biased toward the later arm in either
 direction — which is what the rotation in the interleaved protocol cancels.
