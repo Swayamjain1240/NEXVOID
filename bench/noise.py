@@ -161,7 +161,12 @@ def _measured_reference(seconds: float, k: int, sd: float,
 
 
 def _measured_table(rows: list[dict], measured_sd: float | None) -> list[str]:
-    """The committed comparisons against the floor they had, and against 600 s."""
+    """The committed comparisons against the floor they had, and against 600 s.
+
+    A measured floor that cannot price these pairs gets no column of its own, only the prose the
+    withdrawal section already writes: a column beside "separates?" would read as the floor the
+    verdicts were made on, and that is the one thing an incompatible protocol's numbers are not.
+    """
     if measured_sd is None:
         return [
             "| comparison | delta | floor (3 runs) | separates? |",

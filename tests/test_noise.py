@@ -1,0 +1,132 @@
+"""The floor report is rendered from the run set, never edited by hand (M34).
+
+`bench/noise.py` writes both `results/noise-floor.json` and its Markdown, and every sentence
+that quotes a floor is computed from the numbers in that JSON. These tests feed the writer small
+fixture run sets and check the three branches a future session actually hits: a report rendered
+where no 600 s repeat set exists yet, a 600 s set whose spread is *narrower* than the committed
+one (so it cannot price a rotated comparison), and a pair whose delta clears the floor it is
+measured against.
+
+The third test also fixes a decision about `results/noise-floor.md`: the measured floor stays in
+prose and is not a labelled column. A column beside "separates?" would read as the floor the
+verdicts were made on, and that is the one thing this protocol says it is not.
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+from pathlib import Path
+
+from bench import noise
+
+STEM = "noise-fixture"
+
+PROVENANCE = {
+    "platform": "fixture",
+    "python": "3.12",
+    "corpus": "corpus/fixture",
+    "commit": "f1c7u4e",
+    "regenerate_with": "python -m bench.noise",
+}
+
+
+def _arms(folder: Path, control: list[float], writer: list[float],
+          pregrown: list[float]) -> None:
+    """The nine committed runs, as `_committed_runs` reads them: one file per round."""
+    for arm, values in (("control", control), ("writer", writer), ("pregrown", pregrown)):
+        for number, value in enumerate(values, 1):
+            path = folder / f"soak-{arm}-interleaved-cow-r{number}.json"
+            path.write_text(json.dumps({"row": {"p95_ms": value}}), encoding="utf-8")
+
+
+def _measured(folder: Path, sd: float, runs: int = 5) -> None:
+    """The 600 s repeat set, as `_measured_long` reads it: only its spread is used."""
+    path = folder / "noise-floor-600-continuous.json"
+    path.write_text(json.dumps({"stats": {"sd": sd, "runs": runs}}), encoding="utf-8")
+
+
+def _runs(p95: list[float]) -> list[dict]:
+    return [
+        {
+            "requests": 1_000,
+            "served": 1_000,
+            "shed": 0,
+            "failures": 0,
+            "p50_ms": value / 2.0,
+            "p95_ms": value,
+            "p99_ms": value * 1.25,
+            "rps": 900.0 - number,
+            "samples": 1_000,
+            "bootstrap": [value - 0.1, value, value + 0.1],
+        }
+        for number, value in enumerate(p95)
+    ]
+
+
+def _stats(p95: list[float]) -> dict:
+    return {
+        "median": statistics.median(p95),
+        "sd": statistics.stdev(p95),
+        "min": min(p95),
+        "max": max(p95),
+        "range": max(p95) - min(p95),
+        "session_ci": [min(p95), max(p95)],
+        "rps": [900.0] * len(p95),
+    }
+
+
+def _render(monkeypatch, folder: Path, p95: list[float], *, seconds: float = 300.0):
+    monkeypatch.setattr(noise, "RESULTS", folder)
+    noise.write_report(_runs(p95), _stats(p95), seconds=seconds, users=10, stem=STEM,
+                       measured_provenance=PROVENANCE)
+    report = (folder / f"{STEM}.md").read_text(encoding="utf-8")
+    payload = json.loads((folder / f"{STEM}.json").read_text(encoding="utf-8"))
+    return report, payload
+
+
+def test_report_without_a_600_s_set_prices_only_its_own_floor(tmp_path, monkeypatch):
+    """No 600 s set in the tree: the report says so instead of borrowing a number."""
+    _arms(tmp_path, [20.0, 20.5, 21.0], [20.2, 20.7, 21.2], [20.4, 20.9, 21.4])
+    report, payload = _render(monkeypatch, tmp_path, [20.1, 20.6, 21.1, 21.6, 22.1])
+
+    assert "No 600 s repeat set is in the tree" in report
+    assert "| floor (3 runs) |" in report
+    assert "| floor, as committed |" not in report
+    assert payload["measured_long"] is None
+    assert all("mde_measured" not in row for row in payload["committed"]["rows"])
+    assert f"commit `{PROVENANCE['commit']}`" in report
+
+
+def test_report_keeps_an_incompatible_measured_floor_out_of_the_table(tmp_path, monkeypatch):
+    """A narrower 600 s floor is another protocol's: quoted in prose, never a column."""
+    _arms(tmp_path, [20.0, 30.0, 25.0], [22.0, 32.0, 27.0], [24.0, 34.0, 29.0])
+    _measured(tmp_path, 0.5)
+    report, payload = _render(monkeypatch, tmp_path, [20.1, 20.6, 21.1, 21.6, 22.1])
+
+    measured_mde = noise.resolve(0.5, 3)[0]
+    rows = payload["committed"]["rows"]
+    assert rows[0]["measured_applies"] is False
+    assert payload["measured_long"]["sd"] == 0.5
+    assert payload["measured_long"]["mde3"] == round(measured_mde, 3)
+    assert f"The measured floor is **{measured_mde:.2f} ms**, and it does not price these pairs" \
+        in report
+    assert "**The two spreads are different quantities.**" in report
+    assert f"{5.0 / 0.5:.1f}x wider" in report
+    assert "cannot price a rotated comparison" in report
+    # The measured floor is prose only: a column here would look like the floor of the verdicts.
+    assert "| floor, as committed |" not in report
+
+
+def test_report_calls_every_pair_that_clears_the_floor(tmp_path, monkeypatch):
+    """A delta above the floor is called, and the withdrawn split is restated."""
+    _arms(tmp_path, [20.0, 20.1, 20.2], [200.0, 200.1, 200.2], [50.0, 50.1, 50.2])
+    report, payload = _render(monkeypatch, tmp_path, [20.1, 20.6, 21.1, 21.6, 22.1])
+
+    rows = payload["committed"]["rows"]
+    assert [row["separates"] for row in rows] == [True, True, True]
+    assert "**The withdrawal is no longer supported.**" in report
+    assert "writer - control +180.00 ms" in report
+    assert "| writer - control (10 min, 3 rounds each) | +180.00 ms |" in report
+    assert "| no |" not in report.split("## Which of the committed comparisons")[1].split(
+        "Reading the other committed comparisons")[0]
