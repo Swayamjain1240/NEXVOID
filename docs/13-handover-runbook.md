@@ -16,7 +16,8 @@ stand-in and 0.31 with `ATLAS_EMBEDDER=potion-base-8M`. The hashed default false
 off-topic questions that the trained encoder refuses, so demo the trained one. With `ATLAS_API_TOKEN` set, unauthenticated requests get
 `401 AUTH_REQUIRED`; with `ATLAS_API_TOKENS="tok=campus"` the token reads only the tenant it
 names, and another `X-Tenant` is `403 TENANT_FORBIDDEN`. On the make side: `make setup && make
- ingest && make serve`, and a consistent copy of the database is `make backup`
+ ingest && make serve`, and a consistent copy of the database is `make backup`, and `make restore FROM=data/backups/<copy>.db`
+puts one back (it replaces `data/atlas.db`, which is why it needs `--force`)
 (FR-28; on Unix set `VENV_PY=.venv/bin/python`, on Windows it is
 `.venv/Scripts/python.exe`).
 
@@ -165,7 +166,6 @@ remainder can be priced instead of inferred from the limitations register.
 | Remaining item | Why it is still open | Estimated effort | Estimate source |
 |---|---|---|---|
 | Generative synthesis behind a source-verification gate (one paragraph, refusal preserved) | L1: FR-17 refusal accuracy 0.3667 on v5's 30 unseen-topic questions, which needs entailment the extractive design does not have. Also L4, and §4 item 3 | 12 h | `docs/09` §4 "LLM + verifier 12 h" |
-| Multi-step answer state machine | ADR-0007 defers it to stage 2; the pipeline is a fixed sequence today | 10 h | `docs/09` §4 "FSM 10 h" |
 | Deployment: TLS, a proxy and a host | L14: no TLS or proxy in the measured path, and the API is not deployed. The identity and backup halves of this item shipped in M35 (`ATLAS_API_TOKENS`, `results/tenancy.md`) and M36 (`atlas backup --keep`), but a restore is manual and nothing schedules the copy (L9) | 8 h minus the shipped half | `docs/09` §4 "ops 8 h" |
 | Reranker retrained on a larger labelled split (FR-11) | M8's pointwise and pairwise fits both reached 0.90 against dense-only 1.00 on 10 held-out questions, so the blend still ships | 8 h plus an appended golden set | `docs/09` §4 "reranker 8 h" |
 | Incremental revise and delete, without a rebuild | L21: an append costs 575 ms against an 11,311 ms rebuild, but a revised document or a deletion still rebuilds | no estimate in the repo | — |
@@ -176,7 +176,13 @@ One item has left this table since it was written: prompt-injection defence (NFR
 **40/40** attacks with the guard alone and end to end, with **0** false positives on the frozen
 set (`results/safety.md`, M16), so NFR-10 is measured and is no longer a remaining item.
 
-The four sourced stage-2 items total **42 h**: 10-12 focused sessions, or roughly three part-time
+Two items have left this table: NFR-10 is measured (`results/safety.md`), and the state machine
+shipped as `src/atlas/fsm.py` - the states the extractive path already walked, recorded on
+`Answer.flow` and carried in the response, with an illegal move refused (`tests/test_fsm.py`). It
+adds no step and no loop, because a second pass needs the verifier and the generator that FR-17 is
+still waiting for.
+
+The three remaining sourced stage-2 items total **32 h**: 10-12 focused sessions, or roughly three part-time
 weeks at the 3-4 h/day rate in `docs/09` §6, with the reranker retry and the two conditional items
 adding about a week if taken on. Two caveats belong with the numbers. The generative stage is the one
 item `docs/18` deliberately excludes — it "would make every latency number in `results/`

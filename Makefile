@@ -7,7 +7,7 @@ VENV_PY ?= $(PY)
 # on a Windows checkout the venv interpreter is .venv/Scripts/python.exe;
 # on Unix .venv/bin/python - set VENV_PY accordingly when using venv targets.
 
-.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive dashboard trace gate-demo check ci setup ingest serve handover tenancy backup
+.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive dashboard trace gate-demo check ci setup ingest serve handover tenancy backup restore
 
 corpus:
 	$(PY) scripts/check_corpus.py
@@ -64,6 +64,10 @@ tenancy:
 # M36: one consistent copy of the database, rotated to the newest seven (L9)
 backup:
 	$(VENV_PY) -m atlas.cli --db data/atlas.db backup
+
+# M36: put a copy back and verify it by reopening -- replaces data/atlas.db, deliberately
+restore:
+	$(VENV_PY) -m atlas.cli --db data/atlas.db restore --from $(FROM) --force
 
 # M21: FR-29/FR-30 - dated questions against versioned revisions; fails on any future leak
 temporal:

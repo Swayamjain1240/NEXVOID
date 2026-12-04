@@ -15,7 +15,7 @@ from .answer import answer_query
 from .config import SETTINGS
 from .retrieval import HybridIndex
 from .server import serve
-from .store import Store
+from .store import Store, restore
 from .workers import serve_workers
 
 
@@ -37,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
         return serve(db=args.db, host=args.host, port=args.port)
     if args.command == "backup":
         return _backup(args)
+    if args.command == "restore":
+        return _restore(args)
     return _stats(args)
 
 
@@ -79,6 +81,13 @@ def _parser() -> argparse.ArgumentParser:
     backup_cmd = sub.add_parser("backup", help="one consistent copy of the database, and rotate")
     backup_cmd.add_argument("--out", type=Path, default=Path("data/backups"))
     backup_cmd.add_argument("--keep", type=int, default=7, help="copies to keep, newest first")
+    restore_cmd = sub.add_parser(
+        "restore", help="put a backup back in place (--db is the destination), and verify it"
+    )
+    restore_cmd.add_argument("--from", dest="source", type=Path, required=True)
+    restore_cmd.add_argument(
+        "--force", action="store_true", help="replace a database that is already there"
+    )
     return parser
 
 
@@ -104,6 +113,25 @@ def _backup(args: argparse.Namespace) -> int:
     print(
         f"[atlas] backup {destination} ({destination.stat().st_size} bytes); "
         f"kept {kept} of {len(copies)} in {args.out}"
+    )
+    return 0
+
+
+def _restore(args: argparse.Namespace) -> int:
+    """Put a copy back, or say exactly why not (M36, L9).
+
+    The destination is the global `--db`, so a restore is `atlas --db data/atlas.db restore
+    --from data/backups/atlas-<stamp>.db`. Replacing an existing database needs `--force`, and
+    the counts printed are read back out of the restored file rather than assumed.
+    """
+    try:
+        counts = restore(args.source, args.db, force=args.force)
+    except ValueError as error:
+        print(f"[atlas] restore refused: {error}", file=sys.stderr)
+        return 2
+    print(
+        f"[atlas] restored {args.db} from {args.source}: "
+        f"{counts['documents']} documents, {counts['chunks']} chunks"
     )
     return 0
 
