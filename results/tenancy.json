@@ -1,0 +1,103 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "host": "LAPTOP-KV5TH14Q",
+    "cpu": "AMD64 Family 25 Model 124 Stepping 0, AuthenticAMD",
+    "cores": 12,
+    "ram_gb": 15.3,
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "bd88f8d",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "method": "Two tokens, two tenants: what `ATLAS_API_TOKENS` changes (M35, NFR-09).\n\nL7 said one shared token reads every tenant, because `X-Tenant` selects a tenant and the token\nonly gates the request. `ATLAS_API_TOKENS` makes the token *name* its tenant; this script boots\nthe same server twice - once with the shared token, once with the map - and sends the same\nrequests to both, so the difference between the columns is the map and not the harness.\n\nA refusal still counts as a read here: an answer with `refused: true` tells another tenant that\na document exists. So the leak count is \"requests that answered for a tenant the token does not\nname\", not \"answers that were returned\".\n\nWrites `results/tenancy.md` and `results/tenancy.json`.",
+  "base": "ephemeral loopback port, one server per arm",
+  "scopes": {
+    "tok-campus": "campus",
+    "tok-hostel": "hostel"
+  },
+  "rows": [
+    {
+      "arm": "shared",
+      "token": "shared-token",
+      "tenant": "campus",
+      "expected": 200,
+      "status": 200,
+      "code": "",
+      "shows": "the shared token reads the default tenant",
+      "pass": true
+    },
+    {
+      "arm": "shared",
+      "token": "shared-token",
+      "tenant": "hostel",
+      "expected": 200,
+      "status": 200,
+      "code": "",
+      "shows": "and every other tenant: L7's gap, still open",
+      "pass": true
+    },
+    {
+      "arm": "shared",
+      "token": "wrong-token",
+      "tenant": "campus",
+      "expected": 401,
+      "status": 401,
+      "code": "AUTH_REQUIRED",
+      "shows": "a wrong token is refused",
+      "pass": true
+    },
+    {
+      "arm": "map",
+      "token": "tok-campus",
+      "tenant": "campus",
+      "expected": 200,
+      "status": 200,
+      "code": "",
+      "shows": "a scoped token reads the tenant it names",
+      "pass": true
+    },
+    {
+      "arm": "map",
+      "token": "tok-hostel",
+      "tenant": "hostel",
+      "expected": 200,
+      "status": 200,
+      "code": "",
+      "shows": "each tenant's token reads its own tenant",
+      "pass": true
+    },
+    {
+      "arm": "map",
+      "token": "tok-campus",
+      "tenant": "hostel",
+      "expected": 403,
+      "status": 403,
+      "code": "TENANT_FORBIDDEN",
+      "shows": "and nothing else: TENANT_FORBIDDEN",
+      "pass": true
+    },
+    {
+      "arm": "map",
+      "token": "tok-hostel",
+      "tenant": null,
+      "expected": 403,
+      "status": 403,
+      "code": "TENANT_FORBIDDEN",
+      "shows": "a missing header is the configured default",
+      "pass": true
+    },
+    {
+      "arm": "map",
+      "token": "unknown-token",
+      "tenant": "campus",
+      "expected": 401,
+      "status": 401,
+      "code": "AUTH_REQUIRED",
+      "shows": "an unknown token is still AUTH_REQUIRED",
+      "pass": true
+    }
+  ],
+  "leaks_under_the_map": 0,
+  "all_pass": true
+}
