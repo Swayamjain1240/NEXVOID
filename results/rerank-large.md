@@ -1,6 +1,6 @@
 # A larger labelled split for the reranker — does it change the decision? (M38)
 
-Command: `python -m eval.rerank_large` · commit `3d29903` · platform: Windows-11-10.0.26300-SP0
+Command: `python -m eval.rerank_large` · commit `955404c` · platform: Windows-11-10.0.26300-SP0
 
 Split: 12 documents to train on, 6 held out (`backlog-and-attempts, course-withdrawal, grading-system, library-rules, placement-policy, supplementary-exams`). Held-out questions, the same set for both arms: **22**.
 

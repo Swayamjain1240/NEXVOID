@@ -7,7 +7,7 @@
     "cores": 12,
     "ram_gb": 15.3,
     "corpus": "corpus/campus (18 documents, frozen at M1)",
-    "commit": "3d29903",
+    "commit": "955404c",
     "regenerate_with": "python -m eval.run_eval"
   },
   "method": "Does a larger labelled split change M8's decision? (M38, FR-11)\n\nM8 fitted on 24 labelled questions and, after the document-held-out split, 14 of them could\ntrain. Both objectives scored 0.90 held-out while dense-only scored 1.00, so nothing was\nadopted. The lever that report named is **more labels, not more features**, so this appends a\nthird labelled set (`golden_set_v7.jsonl`, 43 questions written against the same frozen corpus)\nand fits twice:\n\n- `v1`: the M8 fit, recomputed here so both arms are scored by the same code;\n- `v1+v7`: the same code on 67 labelled questions.\n\nBoth fits are scored on the **same** held-out questions - the ones whose evidence lives in the\nsix documents neither fit ever saw - so the difference between the columns is the labels and\nnothing else. The M8 adoption rule is applied unchanged and printed rather than assumed:\nadopt a learned model iff its held-out recall@10 >= the blend AND >= the best single retriever.\n\nRun:  python -m eval.rerank_large     (writes models/rerank-v2.json, results/rerank-large.*)",
