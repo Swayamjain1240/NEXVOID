@@ -125,6 +125,7 @@ def test_a_repeat_question_is_served_from_the_cache(api):
     first = _ask(base_url, "attendance policy")
     second = _ask(base_url, "attendance policy")
     assert first["cache"] == "miss" and second["cache"] == "hit"
+    assert first["flow"][-1] == "answered" and second["flow"] == ["cached"]
     assert second["text"] == first["text"]
     assert second["citations"] == first["citations"]
     assert second["confidence"] == first["confidence"]

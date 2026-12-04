@@ -86,6 +86,8 @@ def answer_payload(answer, started: float) -> dict:
         # M25: "hit" or "miss", so a caller (and the cache report) can tell a served answer
         # from a cached one without inferring it from latency.
         "cache": answer.cache,
+        # stage 2 (`fsm.py`): the states this request reached, ending in its terminal state.
+        "flow": list(answer.flow),
         # "" when answered; otherwise why, so a client can say the true thing instead of
         # blaming the threshold for a topic the corpus does not carry (M14), or for a rule
         # that only exists in a later revision (M21).

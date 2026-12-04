@@ -20,6 +20,7 @@ import uuid
 from .breaker import CircuitBreaker, CircuitOpen
 from .config import SETTINGS, Settings
 from .expand import query_for_retrieval
+from .fsm import Flow, State
 from .guard import scan
 from .interfaces import Answer, Citation, DependencyError, InputError, Passage
 from .retrieval import HybridIndex
@@ -47,8 +48,10 @@ def answer_query(
     if not tokenize(query):
         raise InputError("empty or stopword-only query")  # FR-19, maps to 400
     as_of = parse_as_of(as_of)  # a bad date is a 400, never a quiet reinterpretation
+    flow = Flow()  # stage 2: the states this request walks, recorded as it walks them
     verdict = scan(query)  # NFR-10: refuse injection-shaped input before retrieval
     if verdict.blocked:
+        flow.to(State.BLOCKED)  # never RETRIEVE: the index is not touched below
         return Answer(
             query=query,
             text="",
@@ -67,15 +70,18 @@ def answer_query(
             },
             trace_id=trace_id,
             as_of=as_of,
+            flow=flow.trail(),
         )
 
     stages: dict[str, float] = {}  # M22: sub-stages, written into this request's dict
+    flow.to(State.RETRIEVE)
     retrieve_start = time.perf_counter()
     retrieval_query = query_for_retrieval(query, index, tenant_id, settings)  # M27
     report = index.diagnostics(
         retrieval_query, tenant_id=tenant_id, mode=mode, as_of=as_of, timings=stages
     )
     retrieve_ms = (time.perf_counter() - retrieve_start) * 1000.0
+    flow.to(State.ASSESS)
     gate_start = time.perf_counter()
 
     unseen: tuple[str, ...] = ()
@@ -127,6 +133,7 @@ def answer_query(
         "retrieval": {key: _ms(value) for key, value in stages.items()},
     }
     if not gate_passes:
+        flow.to(State.REFUSED)  # a refusal after the gate read the corpus; a block did not
         return Answer(  # refusal is deliberate, never an exception (FR-16, FR-17, FR-30)
             query=query,
             text="",
@@ -141,8 +148,10 @@ def answer_query(
             unseen=unseen,
             as_of=as_of,
             effective_from=effective_from(not_yet) if not_yet else "",
+            flow=flow.trail(),
         )
 
+    flow.to(State.EXTRACT)
     extract_start = time.perf_counter()
     degraded = False
     try:
@@ -158,6 +167,7 @@ def answer_query(
         degraded = True
     timings["extract_ms"] = _ms((time.perf_counter() - extract_start) * 1000.0)
     timings["total_ms"] = _ms((time.perf_counter() - total_start) * 1000.0)
+    flow.to(State.ANSWERED)
     citations = (
         Citation(
             chunk_id=passage.chunk_id,
@@ -180,6 +190,7 @@ def answer_query(
         timings_ms=timings,
         trace_id=trace_id,
         as_of=as_of,
+        flow=flow.trail(),
     )
 
 

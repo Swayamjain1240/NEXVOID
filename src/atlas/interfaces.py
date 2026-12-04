@@ -93,6 +93,10 @@ class Answer:
     # M25: "hit" when this body came from the exact cache. Its timings then describe the
     # lookup and the serialisation, not a retrieval that did not happen.
     cache: str = "miss"
+    # Stage 2 (`fsm.py`): the states this request reached, in order, ending in its terminal
+    # state (`answered`, `refused` or `blocked`). ("cached",) on a cache hit, because a
+    # replayed answer walked no states - it was looked up.
+    flow: tuple[str, ...] = ()
 
 
 @runtime_checkable

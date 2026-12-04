@@ -121,6 +121,8 @@ def _replay(answer: Answer) -> Answer:
         answer,
         trace_id=uuid.uuid4().hex[:16],
         cache="hit",
+        # stage 2: a replay walked no states, and says so instead of lending the stored trail
+        flow=("cached",),
         timings_ms={
             "retrieve_ms": 0.0,
             "gate_ms": 0.0,

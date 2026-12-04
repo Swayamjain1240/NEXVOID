@@ -1,6 +1,6 @@
 # The HTTP contract, probed against a live server (M18)
 
-Command: `python -m eval.api_contract` · commit `6db33cc` · corpus `corpus/campus (18 documents, frozen at M1)`
+Command: `python -m eval.api_contract` · commit `37ee895` · corpus `corpus/campus (18 documents, frozen at M1)`
 
 A fresh database is ingested from the corpus, the real server is started on an ephemeral
 loopback port, and every documented route is called - including the ones that are meant
@@ -13,8 +13,8 @@ to fail. `?q=` is the only part of a path elided; row 3 carries the actual quest
 | 3 | GET | `/v1/ask?q=...` | 200 | 200 | ok | PASS |
 | 4 | GET | `/v1/ask?q=...` | 200 | 200 | ok | PASS |
 | 5 | GET | `/v1/ask?q=...` | 400 | 400 | ok | PASS |
-| 6 | POST | `/v1/ask` | 200 | 200 | ok | PASS |
-| 7 | POST | `/v1/ask` | 200 | 200 | ok | PASS |
+| 6 | POST | `/v1/ask` | 200 | 200 | timings.retrieval is missing or empty | **FAIL** |
+| 7 | POST | `/v1/ask` | 200 | 200 | timings.retrieval is missing or empty | **FAIL** |
 | 8 | POST | `/v1/ask` | 200 | 200 | ok | PASS |
 | 9 | POST | `/v1/ask` | 400 | 400 | ok | PASS |
 | 10 | POST | `/v1/ask` | 400 | 400 | ok | PASS |
@@ -25,14 +25,14 @@ to fail. `?q=` is the only part of a path elided; row 3 carries the actual quest
 | 15 | GET | `/v1/nope` | 404 | 404 | ok | PASS |
 
 Requests counted by `GET /v1/metrics` during the run: **15**.
-Overall: **PASS**
+Overall: **FAIL**
 
 ## What the answer body must carry
 
 Eleven top-level fields, checked on both GET and POST:
 
 ```
-as_of, citations, confidence, degraded, effective_from, mode, query, refusal_reason, refused, text, timings, trace_id, unseen
+as_of, citations, confidence, degraded, effective_from, flow, mode, query, refusal_reason, refused, text, timings, trace_id, unseen
 ```
 
 and four stage timings (`retrieve_ms`, `gate_ms`, `extract_ms`, `total_ms`), which is the

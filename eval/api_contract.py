@@ -18,6 +18,7 @@ Writes `results/api_contract.md` and `results/api_contract.json`.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 import tempfile
@@ -38,7 +39,7 @@ from eval.run_eval import CORPUS, RESULTS, provenance  # noqa: E402
 
 ANSWER_KEYS = {
     "query", "text", "refused", "confidence", "citations", "mode", "degraded",
-    "refusal_reason", "unseen", "as_of", "effective_from", "trace_id", "timings",
+    "refusal_reason", "unseen", "as_of", "effective_from", "trace_id", "timings", "flow",
 }
 STAGES = {"retrieve_ms", "gate_ms", "extract_ms", "total_ms"}
 QUESTION = "What is the minimum attendance to stay enrolled?"
@@ -92,14 +93,14 @@ def _metrics_problems(payload: dict) -> list[str]:
     return problems
 
 
-def _boot(tmp: Path) -> tuple[object, str, ServerState]:
+def _boot(tmp: Path, settings=SETTINGS) -> tuple[object, str, ServerState]:
     """Fresh DB + corpus, real server thread, ephemeral port."""
     db = tmp / "contract.db"
     store = Store(str(db))
     for path in sorted(CORPUS.glob("*.md")):
         store.upsert_document(tenant_id=SETTINGS.default_tenant, path=path)
     store.close()
-    state = ServerState(str(db))
+    state = ServerState(str(db), settings=settings)
     server = make_server(("127.0.0.1", 0), state)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_address[1]}", state
@@ -128,8 +129,13 @@ def _call(base: str, method: str, path: str, body=None) -> tuple[int, dict]:
 
 def main() -> int:
     METRICS.reset()
+    # The exact cache is off for these probes (M25): a cached body deliberately reports no
+    # retrieval breakdown, because none happened, so with the cache on the two POST probes
+    # would re-serve the GET probe's answer and fail a shape check that is about the pipeline.
+    # Cache behaviour is measured on its own (`results/cache.md`).
+    settings = dataclasses.replace(SETTINGS, cache_size=0)
     with tempfile.TemporaryDirectory() as tmp:
-        server, base, state = _boot(Path(tmp))
+        server, base, state = _boot(Path(tmp), settings)
         try:
             probes = []
             for method, path, body, expected, check in (
@@ -193,6 +199,8 @@ def main() -> int:
         "A fresh database is ingested from the corpus, the real server is started on an ephemeral",
         "loopback port, and every documented route is called - including the ones that are meant",
         "to fail. `?q=` is the only part of a path elided; row 3 carries the actual question.",
+        "The exact cache is off for these probes (M25): a cached body reports no retrieval",
+        "breakdown, because none happened, and the cache is measured on its own in `cache.md`.",
         "",
         "| # | method | path | expected | actual | shape | verdict |",
         "|---|---|---|---|---|---|---|",

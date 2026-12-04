@@ -34,7 +34,12 @@ per-stage breakdown in `results/trace.md` (regenerate it with
    which is what makes "why was I refused?" answerable without a debugger.
 7. **Extract.** Sentence selection from the winning passage only. No generation, so grounding
    is true by construction (`ADR-0003`).
-8. **Serialize.** Citations and timings assembled into the JSON body. `serialize_ms` is
+8. **Carry the trail.** `fsm.py` records the states as they are walked, so the response says
+   which path this request took: `validate, retrieve, assess, extract, answered` for an answer,
+   `validate, retrieve, assess, refused` for a gate refusal, `validate, blocked` for a query the
+   guard stopped - the last of which is why a blocked answer reports `retrieve_ms: 0.0` rather
+   than a small number. A cache hit replays as `("cached",)`, because it walked no states.
+9. **Serialize.** Citations and timings assembled into the JSON body. `serialize_ms` is
    measured as handler time minus the stages above - and while writing this document that
    arithmetic was found subtracting `total_ms` twice, so the field was negative. Fixed in the
    server, not in the report.

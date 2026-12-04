@@ -89,6 +89,7 @@ class Answer:             # the only thing that leaves the pipeline
     degraded: bool        # stage 2: fallback used
     timings_ms: dict[str, float]
     trace_id: str
+    flow: tuple[str, ...]   # stage 2: the states reached, ending in the terminal one
 ```
 
 Design notes worth defending:
@@ -228,7 +229,7 @@ Every behaviour in the SRS must be reachable through one of these hooks without 
 | Real embeddings | new `Embedder` implementation | config value only |
 | LLM generation | new `Generator` implementation | config value only |
 | Grounding check | `Verifier` + one call in `pipeline` | ~10 lines |
-| Workflow states | `fsm.py` replaces `pipeline.ask` body | retrieval/generate calls unchanged |
+| Workflow states | `fsm.py` replaces `pipeline.ask` body — **shipped**: the states the extractive path already walked, recorded on `Answer.flow`, with an illegal move refused | retrieval/generate calls unchanged |
 | Cache | decorator around `search` + `generate` | none |
 | Metrics depth | `metrics.py` + `obs.py` | none |
 

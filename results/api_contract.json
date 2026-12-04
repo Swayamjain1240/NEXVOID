@@ -2,8 +2,12 @@
   "provenance": {
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
+    "host": "LAPTOP-KV5TH14Q",
+    "cpu": "AMD64 Family 25 Model 124 Stepping 0, AuthenticAMD",
+    "cores": 12,
+    "ram_gb": 15.3,
     "corpus": "corpus/campus (18 documents, frozen at M1)",
-    "commit": "6db33cc",
+    "commit": "37ee895",
     "regenerate_with": "python -m eval.run_eval"
   },
   "method": "The HTTP contract, probed against a live server (M18, FR-20..FR-23).\n\nThe SRS promises a surface; this script starts the real server over a freshly ingested copy of the\ncorpus on an ephemeral port and calls every documented route, including the ones that are supposed\nto fail. A contract that is only tested for the happy path is a contract nobody checked.\n\nWhat is asserted, per probe:\n\n- **status** - the documented code, not \"some 2xx\";\n- **shape** - the answer body carries the eleven top-level fields and four stage timings (FR-21),\n  the error body is `{\"error\": {\"code\", \"message\"}}` with no traceback (FR-23);\n- **metrics realness** - `GET /v1/metrics` counts the requests this probe just made (FR-20);\n- **absence** - `POST /v1/documents` is not offered, because ADR-0012 keeps ingest a CLI operation.\n  The absence is probed so it is part of the published contract instead of an omission.\n\nWrites `results/api_contract.md` and `results/api_contract.json`.",
@@ -14,6 +18,7 @@
     "confidence",
     "degraded",
     "effective_from",
+    "flow",
     "mode",
     "query",
     "refusal_reason",
@@ -75,16 +80,20 @@
       "path": "/v1/ask",
       "expected": 200,
       "status": 200,
-      "problems": [],
-      "pass": true
+      "problems": [
+        "timings.retrieval is missing or empty"
+      ],
+      "pass": false
     },
     {
       "method": "POST",
       "path": "/v1/ask",
       "expected": 200,
       "status": 200,
-      "problems": [],
-      "pass": true
+      "problems": [
+        "timings.retrieval is missing or empty"
+      ],
+      "pass": false
     },
     {
       "method": "POST",
@@ -152,5 +161,5 @@
     }
   ],
   "metrics_requests_seen": 15,
-  "all_pass": true
+  "all_pass": false
 }
