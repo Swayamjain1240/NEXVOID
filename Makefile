@@ -7,7 +7,7 @@ VENV_PY ?= $(PY)
 # on a Windows checkout the venv interpreter is .venv/Scripts/python.exe;
 # on Unix .venv/bin/python - set VENV_PY accordingly when using venv targets.
 
-.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive dashboard trace gate-demo check ci setup ingest serve handover tenancy backup restore
+.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive dashboard trace gate-demo check ci setup ingest serve handover tenancy backup restore rerank-large
 
 corpus:
 	$(PY) scripts/check_corpus.py
@@ -60,6 +60,10 @@ determinism:
 # M35: per-token tenancy (NFR-09) - the same requests with the shared token and with the map
 tenancy:
 	$(PY) -m eval.tenancy
+
+# M38: the reranker on a larger labelled split - does more data change M8's decision?
+rerank-large:
+	$(PY) -m eval.rerank_large
 
 # M36: one consistent copy of the database, rotated to the newest seven (L9)
 backup:

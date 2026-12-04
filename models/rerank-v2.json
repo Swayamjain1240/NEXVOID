@@ -1,0 +1,47 @@
+{
+  "name": "logreg-pairwise-v1+v7",
+  "objective": "pairwise",
+  "features": [
+    "cosine",
+    "bm25",
+    "rrf",
+    "coverage",
+    "bigram",
+    "title",
+    "section",
+    "length"
+  ],
+  "weights": [
+    1.209971,
+    2.263732,
+    1.268573,
+    1.200331,
+    0.35587,
+    0.928109,
+    0.155051,
+    -0.771082
+  ],
+  "trained_on": {
+    "sets": [
+      "golden_set.jsonl",
+      "golden_set_v7.jsonl"
+    ],
+    "documents": [
+      "admission-policy",
+      "attendance-policy",
+      "branch-transfer",
+      "code-of-conduct-discipline",
+      "examination-rules",
+      "fee-payment-and-refund",
+      "hostel-rules",
+      "internship-guidelines",
+      "medical-and-counseling",
+      "minor-and-honors",
+      "scholarship-merit",
+      "scholarship-need-based"
+    ],
+    "queries": 39,
+    "pairs": 1325
+  },
+  "adopted": false
+}

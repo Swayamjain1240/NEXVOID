@@ -167,7 +167,6 @@ remainder can be priced instead of inferred from the limitations register.
 |---|---|---|---|
 | Generative synthesis behind a source-verification gate (one paragraph, refusal preserved) | L1: FR-17 refusal accuracy 0.3667 on v5's 30 unseen-topic questions, which needs entailment the extractive design does not have. Also L4, and §4 item 3 | 12 h | `docs/09` §4 "LLM + verifier 12 h" |
 | Deployment: TLS, a proxy and a host | L14: no TLS or proxy in the measured path, and the API is not deployed. The identity and backup halves of this item shipped in M35 (`ATLAS_API_TOKENS`, `results/tenancy.md`) and M36 (`atlas backup --keep`), but a restore is manual and nothing schedules the copy (L9) | 8 h minus the shipped half | `docs/09` §4 "ops 8 h" |
-| Reranker retrained on a larger labelled split (FR-11) | M8's pointwise and pairwise fits both reached 0.90 against dense-only 1.00 on 10 held-out questions, so the blend still ships | 8 h plus an appended golden set | `docs/09` §4 "reranker 8 h" |
 | Incremental revise and delete, without a rebuild | L21: an append costs 575 ms against an 11,311 ms rebuild, but a revised document or a deletion still rebuilds | no estimate in the repo | — |
 | A copy that shares the vector rows instead of `np.vstack` | L23: the follow-up, conditional on the copy showing in a p95 — the nine M32 arms did not show it — and now priced: 39.5 MB held for one grow at 10k chunks, 8% of the process | not scheduled | — |
 
@@ -182,7 +181,12 @@ shipped as `src/atlas/fsm.py` - the states the extractive path already walked, r
 adds no step and no loop, because a second pass needs the verifier and the generator that FR-17 is
 still waiting for.
 
-The three remaining sourced stage-2 items total **32 h**: 10-12 focused sessions, or roughly three part-time
+The reranker row has left too, and it was measured rather than declared: fitting on **39** labelled
+questions instead of 14 moves nothing - every learned variant ties the blend at **0.9545** against
+dense-only **1.0000** on the same 22 held-out questions (`results/rerank-large.md`), so labels were
+not the missing lever and the 8 h this row carried is spent as a negative result.
+
+The two remaining sourced stage-2 items total **20 h**: 10-12 focused sessions, or roughly three part-time
 weeks at the 3-4 h/day rate in `docs/09` §6, with the reranker retry and the two conditional items
 adding about a week if taken on. Two caveats belong with the numbers. The generative stage is the one
 item `docs/18` deliberately excludes — it "would make every latency number in `results/`
