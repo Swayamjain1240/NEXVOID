@@ -21,6 +21,21 @@ def _env_number(name: str, default, cast):
         raise ValueError(f"{name} must be a number, not {raw!r}") from error
 
 
+def _token_scopes(raw: str) -> dict[str, str]:
+    """M35: `token=tenant,token2=tenant2`; an unset variable keeps one shared token (L7).
+
+    A part that is not `token=tenant` is dropped rather than guessed at: a token with no
+    tenant cannot be scoped, and a typo in the variable should not open a tenant.
+    """
+    scopes: dict[str, str] = {}
+    for part in raw.split(","):
+        token, separator, tenant = part.partition("=")
+        token, tenant = token.strip(), tenant.strip()
+        if separator and token and tenant:
+            scopes[token] = tenant
+    return scopes
+
+
 @dataclass(frozen=True)
 class Settings:
     """Frozen container; a running process never mutates configuration."""
@@ -174,6 +189,12 @@ class Settings:
 
     # API (M5): the token comes from the environment, never from the repo
     api_token: str = os.environ.get("ATLAS_API_TOKEN", "")
+    # API (M35): a token that names its tenant, so one leaked token reads one tenant instead
+    # of every tenant. `ATLAS_API_TOKENS="tok-a=campus,tok-b=hostel"`; the shared `api_token`
+    # above is still accepted when no map is set, and the map wins when both are set (L7).
+    api_tokens: dict[str, str] = field(
+        default_factory=lambda: _token_scopes(os.environ.get("ATLAS_API_TOKENS", ""))
+    )
     serve_host: str = "127.0.0.1"
     serve_port: int = 8070
 

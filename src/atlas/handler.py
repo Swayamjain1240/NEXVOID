@@ -19,6 +19,12 @@ from .interfaces import AtlasError, InputError
 from .metrics import METRICS
 from .obs import redact
 
+
+def _bearer(header: str) -> str:
+    """The token in `Bearer <token>`; anything else is no token, so a map cannot match it."""
+    prefix = "Bearer "
+    return header[len(prefix):] if header.startswith(prefix) else ""
+
 ROOT = Path(__file__).resolve().parents[2]  # src/atlas/handler.py -> model 1/
 DEMO_PAGE = ROOT / "web" / "demo.html"
 _NO_ROUTE = "unknown route; see GET /v1/healthz"
@@ -123,8 +129,28 @@ def make_handler(state) -> type:
             self._json(200, api.answer_payload(answer, self._started))
 
         def _authorised(self) -> bool:
-            token = self.headers.get("Authorization", "")
-            if state.settings.api_token and token != f"Bearer {state.settings.api_token}":
+            """M35: a token may name the tenant it reads; without a map it is shared (L7).
+
+            The map is checked first, so setting both variables narrows access instead of
+            leaving the shared token as a way around the scopes.
+            """
+            token = _bearer(self.headers.get("Authorization", ""))
+            settings = state.settings
+            if not (settings.api_token or settings.api_tokens):
+                return True
+            if settings.api_tokens:
+                scope = settings.api_tokens.get(token)
+                if scope is None:
+                    self._error("AUTH_REQUIRED", 401, "missing or wrong bearer token")
+                    return False
+                asked = self.headers.get("X-Tenant", settings.default_tenant)
+                if asked != scope:
+                    self._error(
+                        "TENANT_FORBIDDEN", 403, "this token reads only the tenant it names"
+                    )
+                    return False
+                return True
+            if token != settings.api_token:
                 self._error("AUTH_REQUIRED", 401, "missing or wrong bearer token")
                 return False
             return True

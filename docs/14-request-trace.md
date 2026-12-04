@@ -10,11 +10,13 @@ per-stage breakdown in `results/trace.md` (regenerate it with
 
 1. **Accept and parse.** `ThreadingHTTPServer` accepts the connection (listen backlog 128 -
    it was 5, and that dropped connections at 50 users) and reads `GET /v1/ask?q=...`.
-2. **Authenticate and scope.** A wrong bearer token is `401 AUTH_REQUIRED` (only when
-   `ATLAS_API_TOKEN` is configured); otherwise the tenant comes from `X-Tenant`, defaulting to
-   the configured tenant. From here on every read passes that tenant into the store, so a
-   scoped read is a parameter, never a filter applied afterwards - an unknown tenant is a
-   refusal, never a fallback to someone else's corpus.
+2. **Authenticate and scope.** A wrong bearer token is `401 AUTH_REQUIRED` (only when a token
+   is configured). With `ATLAS_API_TOKENS` the token *names* its tenant, so another tenant's
+   `X-Tenant` is `403 TENANT_FORBIDDEN`; with the shared `ATLAS_API_TOKEN` alone the tenant
+   comes from `X-Tenant`, defaulting to the configured tenant, and that token still spans every
+   tenant (L7). From here on every read passes that tenant into the store, so a scoped read is
+   a parameter, never a filter applied afterwards - an unknown tenant is a refusal, never a
+   fallback to someone else's corpus.
 3. **Validate.** Empty or stopword-only input is a 400 (`FR-19`), not an empty answer.
 4. **Guard.** `scan(query)` runs before the index is touched. A blocked query returns
    `mode="blocked"` with no text and no citations - a deliberate refusal, not an error, and

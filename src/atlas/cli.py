@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from .answer import answer_query
@@ -34,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
                 workers=args.workers,
             )
         return serve(db=args.db, host=args.host, port=args.port)
+    if args.command == "backup":
+        return _backup(args)
     return _stats(args)
 
 
@@ -73,7 +76,36 @@ def _parser() -> argparse.ArgumentParser:
         default=1,
         help="worker processes sharing one port (M24); metrics are per worker",
     )
+    backup_cmd = sub.add_parser("backup", help="one consistent copy of the database, and rotate")
+    backup_cmd.add_argument("--out", type=Path, default=Path("data/backups"))
+    backup_cmd.add_argument("--keep", type=int, default=7, help="copies to keep, newest first")
     return parser
+
+
+def _backup(args: argparse.Namespace) -> int:
+    """One consistent copy, then keep the newest `--keep` copies (M36, L9).
+
+    The copy goes through SQLite's backup API, so it is consistent while a serving process
+    reads and another ingests (a `cp` is not). What it does not do is restore, and no
+    schedule takes the copy: both are manual, and `docs/17-limitations.md` says so.
+    """
+    store = Store(args.db)
+    try:
+        args.out.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        destination = store.backup_to(args.out / f"atlas-{stamp}.db")
+    finally:
+        store.close()
+    keep = max(args.keep, 1)
+    copies = sorted(args.out.glob("atlas-*.db"), key=lambda path: path.name, reverse=True)
+    for stale in copies[keep:]:
+        stale.unlink()
+    kept = min(len(copies), keep)
+    print(
+        f"[atlas] backup {destination} ({destination.stat().st_size} bytes); "
+        f"kept {kept} of {len(copies)} in {args.out}"
+    )
+    return 0
 
 
 def _ingest(args: argparse.Namespace) -> int:
