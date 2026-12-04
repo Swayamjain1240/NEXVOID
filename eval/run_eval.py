@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -47,8 +48,58 @@ def load_questions() -> tuple[list[dict], list[dict]]:
     return answerable, unanswerable
 
 
+def _cpu() -> str:
+    """The CPU model as the OS names it, so a second host is not confused with this one."""
+    if sys.platform == "win32":
+        return os.environ.get("PROCESSOR_IDENTIFIER") or platform.processor()
+    try:
+        with open("/proc/cpuinfo", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
+def _ram_gb() -> float | None:
+    """Total physical memory in GB, where the OS exposes it; None when it does not."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class Memory(ctypes.Structure):
+                _fields_ = [
+                    ("length", wintypes.DWORD),
+                    ("load", wintypes.DWORD),
+                    ("total", ctypes.c_ulonglong),
+                    ("available", ctypes.c_ulonglong),
+                    ("committed", ctypes.c_ulonglong),
+                    ("reserved", ctypes.c_ulonglong),
+                    ("free", ctypes.c_ulonglong),
+                    ("reserved2", ctypes.c_ulonglong),
+                    ("reserved3", ctypes.c_ulonglong),
+                ]
+
+            memory = Memory()
+            memory.length = ctypes.sizeof(memory)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)):
+                return None
+            return round(memory.total / (1024 ** 3), 1)
+        pages = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        return round(pages / (1024 ** 3), 1)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def provenance() -> dict:
-    """Machine, versions, corpus state: every number is reproducible from this header."""
+    """Machine, versions, corpus state: every number is reproducible from this header.
+
+    The host identity is part of the header (name, CPU, cores, RAM): two reports from two
+    machines otherwise read identically, and a floor measured on one does not transfer to the
+    other. Without it a second host's report cannot be told from this laptop's.
+    """
     try:
         commit = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
@@ -58,6 +109,10 @@ def provenance() -> dict:
     return {
         "platform": platform.platform(),
         "python": platform.python_version(),
+        "host": platform.node(),
+        "cpu": _cpu(),
+        "cores": os.cpu_count(),
+        "ram_gb": _ram_gb(),
         "corpus": "corpus/campus (18 documents, frozen at M1)",
         "commit": commit,
         "regenerate_with": "python -m eval.run_eval",

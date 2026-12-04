@@ -103,23 +103,86 @@ def _yes(called: bool) -> str:
     return "**yes**" if called else "no"
 
 
-def _transfer(sd: float, seconds: float) -> str:
-    """Why a 10-minute comparison is priced on its own numbers, and how far from 300 s."""
+def _protocol(*, repeats: int, seconds: float, users: int) -> dict:
+    """The protocol a run set answers, as every report records it."""
+    return {"repeats": repeats, "seconds": seconds, "users": users,
+            "arm": "control", "cache": "off", "think_ms": 0}
+
+
+def _host_line(header: dict) -> str:
+    """The machine that measured the set, so a second host's report does not read as this one's."""
+    bits = [header.get("host"), header.get("cpu")]
+    if header.get("cores"):
+        bits.append(f"{header['cores']} cores")
+    if header.get("ram_gb"):
+        bits.append(f"{header['ram_gb']} GB RAM")
+    known = [bit for bit in bits if bit]
+    return "Host: " + " · ".join(known) if known else ""
+
+
+def _same_host(header: dict, other: dict | None) -> bool:
+    """Whether two reports were measured on the same machine."""
+    if not other:
+        return False
+    keys = ("host", "cpu", "cores", "ram_gb")
+    if all(header.get(key) and other.get(key) for key in keys):
+        return all(header[key] == other[key] for key in keys)
+    return header.get("platform") == other.get("platform")
+
+
+def _committed_short() -> dict | None:
+    """The committed 300 s repeat set, the floor a report may compare with.
+
+    Read from the tree rather than typed into the prose: these are this laptop's numbers, and a
+    report measured on another host must not borrow them. None when the set is not in the tree.
+    """
+    path = RESULTS / "noise-floor.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def _transfer(sd: float, seconds: float, short: dict | None, header: dict) -> str:
+    """Why a 10-minute comparison is priced on its own numbers, and against which 300 s set."""
     if seconds < 600:
         return ("The 300 s floor does not transfer to a 10-minute comparison: at that length the "
                 "committed nine arms spread differently (next section), so the longer protocol "
                 "has to be priced on its own numbers.")
-    return ("This set's own numbers are the price of a 10-minute comparison, and they are "
-            f"{sd / 0.28:.0f}x the 300 s floor of 0.40 ms: the longer the run, the more time "
-            "the host has to move while it is being measured.")
+    if short is None:
+        return ("This set's own numbers are the price of a 10-minute comparison, and the "
+                "committed 300 s set is not in the tree: a second host needs its own 300 s "
+                "repeat set before a floor can be quoted.")
+    short_stats = short.get("stats", {})
+    short_sd = short_stats.get("sd")
+    if not short_sd or not _same_host(header, short.get("provenance")):
+        host = short.get("provenance", {}).get("host", "another host")
+        return ("This set's own numbers are the price of a 10-minute comparison. They are not "
+                "compared with the committed 300 s floor: that set was measured on "
+                f"{host}, not this one, and a floor is a property of its host. A second host "
+                "needs its own 300 s repeat set before the two can be compared.")
+    short_runs = short_stats.get("runs", 5)
+    floor = resolve(short_sd, short_runs)[0]
+    return (f"This set's own numbers are the price of a 10-minute comparison, and they are "
+            f"{sd / short_sd:.0f}x the committed 300 s floor of {floor:.2f} ms on this host "
+            f"(sd {short_sd:.2f} ms over {short_runs} runs): the longer the run, the more "
+            "time the host has to move while it is being measured.")
 
 
 def _shorter(seconds: float, sd: float, measured_sd: float | None,
-             long_stem: str | None) -> str:
+             long_stem: str | None, short: dict | None, header: dict) -> str:
     """Which duration has the finer floor, the report that measures 600 s, and by how much."""
     if seconds >= 600:
-        return ("The 300 s protocol is measured in `results/noise-floor.md`, and it is the finer "
-                "floor of the two: a quiet five-minute run has less time to move.")
+        short_sd = (short or {}).get("stats", {}).get("sd")
+        if not short_sd or not _same_host(header, (short or {}).get("provenance")):
+            return ("The committed 300 s floor was measured on another host, so it does not "
+                    "transfer to this one: a second host has to repeat the 300 s set before "
+                    "the two floors can be compared.")
+        short_runs = short["stats"].get("runs", 5)
+        committed = resolve(short_sd, short_runs)[0]
+        own = resolve(sd, 3)[0]
+        relation = "finer" if committed < own else "wider"
+        return (f"The 300 s protocol is measured in `results/noise-floor.md` at "
+                f"**{committed:.2f} ms** for {short_runs} runs, against this set's "
+                f"**{own:.2f} ms**: it is the {relation} floor of the two, because a quiet "
+                "five-minute run has less time to move.")
     if long_stem is None or measured_sd is None:
         return ("No 600 s repeat set is in the tree, so the only floor here is this report's "
                 "own: the longer protocol has to be measured before its floor can be quoted.")
@@ -448,12 +511,16 @@ def _continuity(runs: list[dict]) -> list[str]:
     ]
 
 
-def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
+def write_report(runs: list[dict], stats: dict, *, protocol: dict,
                  stem: str = "noise-floor", measured_provenance: dict | None = None) -> None:
-    # A report rendered from a run set keeps that set's provenance: re-rendering must not claim
-    # this commit measured runs it did not.
+    # A report rendered from a run set keeps that set's provenance and protocol: re-rendering
+    # must not claim this commit measured runs it did not, or call a 600 s set a 300 s one
+    # because a CLI default said so.
     header = measured_provenance or provenance()
     k = len(runs)
+    seconds = float(protocol["seconds"])
+    users = int(protocol["users"])
+    short = _committed_short()
     sd = stats["sd"]
     mde1, power1 = resolve(sd, max(k, 2))
     widths = [run["bootstrap"][2] - run["bootstrap"][0] for run in runs]
@@ -514,13 +581,15 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
         "milliseconds between two arms measured that way is not run-to-run noise - it is the "
         "session, and the set above is the honest price of ignoring that.",
     ]
-    transfer = _transfer(sd, seconds)
+    host_line = _host_line(header)
+    transfer = _transfer(sd, seconds, short, header)
     lines = [
         "# The noise floor (M34): the same soak, repeated, and the difference it can call",
         "",
         f"Command: `python -m bench.noise --repeats {k} --seconds {seconds:.0f} --users {users}"
         + ("" if stem == "noise-floor" else f" --out {stem}")
         + f"` · commit `{header['commit']}`",
+        *([host_line] if host_line else []),
         "",
         "The same arm, run repeatedly: control, 10 users, no think time (the saturation model), a "
         "fresh database and a fresh server process per run, and the same 24 frozen questions "
@@ -607,7 +676,7 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
     prices = measured_sd is not None and rows[0].get("measured_applies", False)
     table = _measured_table(rows, measured_sd if prices else None)
     daily = _daily(gap)
-    shorter = _shorter(seconds, sd, measured_sd, long_stem)
+    shorter = _shorter(seconds, sd, measured_sd, long_stem, short, header)
     measured_note = _measured_note(rows, pooled, measured_sd, tail, tail_sd, gap)
     lines += [
         "## Which of the committed comparisons actually separate",
@@ -659,8 +728,8 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
     ]
     payload = {
         "provenance": header,
-        "protocol": {"repeats": k, "seconds": seconds, "users": users, "arm": "control",
-                     "cache": "off", "think_ms": 0},
+        "protocol": {"arm": "control", "cache": "off", "think_ms": 0, **protocol,
+                     "repeats": k},
         "runs": runs,
         "stats": {**stats, "bootstrap_width": round(width, 3), "range_over_width": round(ratio, 2)},
         "mde": {f"k{runs_per_arm}": [round(resolve(sd, runs_per_arm)[0], 3),
@@ -679,9 +748,18 @@ def write_report(runs: list[dict], stats: dict, *, seconds: float, users: int,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="repeat one soak arm and measure the floor")
-    parser.add_argument("--repeats", type=int, default=5)
-    parser.add_argument("--seconds", type=float, default=300.0)
-    parser.add_argument("--users", type=int, default=10)
+    parser.add_argument(
+        "--repeats", type=int, default=None,
+        help="runs to measure (default 5); a rendered run set keeps its own",
+    )
+    parser.add_argument(
+        "--seconds", type=float, default=None,
+        help="seconds per run (default 300); a rendered run set keeps its own",
+    )
+    parser.add_argument(
+        "--users", type=int, default=None,
+        help="client processes (default 10); a rendered run set keeps its own",
+    )
     parser.add_argument(
         "--out",
         default="noise-floor",
@@ -699,14 +777,27 @@ def main() -> int:
     args = parser.parse_args()
     if args.from_json:
         payload = json.loads(Path(args.from_json).read_text(encoding="utf-8"))
-        write_report(payload["runs"], _summarise(payload["runs"]), seconds=args.seconds,
-                     users=args.users, stem=args.out,
-                     measured_provenance=payload.get("provenance"))
+        # The report takes the protocol of the run set it renders, not this invocation's
+        # defaults; an explicit flag that disagrees names a different question, so it is refused.
+        protocol = _protocol(repeats=len(payload["runs"]),
+                             seconds=float(payload["protocol"]["seconds"]),
+                             users=int(payload["protocol"]["users"]))
+        for name, given, kept in (("--seconds", args.seconds, protocol["seconds"]),
+                                  ("--users", args.users, protocol["users"]),
+                                  ("--repeats", args.repeats, protocol["repeats"])):
+            if given is not None and given != kept:
+                raise SystemExit(
+                    f"{args.from_json}: checkpointed at {kept}, not {given} ({name})")
+        write_report(payload["runs"], _summarise(payload["runs"]), protocol=protocol,
+                     stem=args.out, measured_provenance=payload.get("provenance"))
         return 0
+    repeats = 5 if args.repeats is None else args.repeats
+    seconds = 300.0 if args.seconds is None else args.seconds
+    users = 10 if args.users is None else args.users
     partial = RESULTS / f"{args.out}.partial.json" if args.resume else None
-    runs, stats = measure(repeats=args.repeats, seconds=args.seconds, users=args.users,
-                          partial=partial)
-    write_report(runs, stats, seconds=args.seconds, users=args.users, stem=args.out)
+    runs, stats = measure(repeats=repeats, seconds=seconds, users=users, partial=partial)
+    write_report(runs, stats, protocol=_protocol(repeats=repeats, seconds=seconds,
+                                                users=users), stem=args.out)
     if partial is not None and partial.exists():
         partial.unlink()
     return 0
