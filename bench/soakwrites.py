@@ -287,8 +287,9 @@ def render(row: dict, command: str) -> list[str]:
         "delete": "a deletion",
         "reingest": "a re-ingest",
     }[row["mode"]]
+    phase = "M44" if row["mode"] == "reingest" else "M41"
     lines = [
-        f"# {title.capitalize()} while the service answers — under load (L21, M41)",
+        f"# {title.capitalize()} while the service answers — under load (L21, {phase})",
         "",
         f"Command: `{command}` · commit `{row['commit']}` · "
         f"platform: {row['platform']}",
@@ -346,8 +347,14 @@ def render(row: dict, command: str) -> list[str]:
             f"- **The write holds under load.** {row.get('writes', 0)} changes were applied "
             f"while {row['served']} requests were answered, with **0 failures** and "
             f"**{row['shed']} shed**, and the tail read **{row['p95_ms']:.2f} ms** against "
-            f"the {NFR01_P95_MS:.0f} ms target. That is the reading L21 did not have: the "
-            "revision and deletion paths were measured in one process, not under load."
+            f"the {NFR01_P95_MS:.0f} ms target. That is the reading L21 did not have: "
+            + (
+                "the re-ingest was measured in one process (`results/scale-m43.md`), not "
+                "under load."
+                if row["mode"] == "reingest"
+                else "the revision and deletion paths were measured in one process, not "
+                "under load."
+            )
         )
     else:
         lines.append(
@@ -362,8 +369,13 @@ def render(row: dict, command: str) -> list[str]:
             f"**{held} {patched}** outcome{'s' if held != 1 else ''} for "
             f"{row.get('writes', 0)} writes, and the outcomes were {loads}. "
             + (
-                "No write fell back to a rebuild, which is what makes this the closed-window "
-                "and tombstone path rather than a rebuild measured with a different name."
+                "No write fell back to a rebuild, which is what makes this the "
+                + (
+                    "re-ingest path"
+                    if row["mode"] == "reingest"
+                    else "closed-window and tombstone path"
+                )
+                + " rather than a rebuild measured with a different name."
                 if not outcomes.get("rebuild")
                 else f"{outcomes['rebuild']} writes fell back to a rebuild: the patched path "
                 "is not the one that ran, and the number above belongs to the rebuild."
