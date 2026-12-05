@@ -1,0 +1,121 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "host": "LAPTOP-KV5TH14Q",
+    "cpu": "AMD64 Family 25 Model 124 Stepping 0, AuthenticAMD",
+    "cores": 12,
+    "ram_gb": 15.3,
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "f02cf11",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "users": 10,
+  "seconds": 120.0,
+  "writer_seconds": 5.0,
+  "rounds": [
+    {
+      "round": 1,
+      "arm_a": "copy",
+      "arm_b": "shared",
+      "servers": {
+        "a": {
+          "arm": "copy",
+          "port": 64918
+        },
+        "b": {
+          "arm": "shared",
+          "port": 64919
+        }
+      },
+      "documents_written": 24,
+      "write_errors": 0,
+      "writes_interval_s": 5.0,
+      "seconds": 120.0,
+      "p95_a_ms": 22.247,
+      "requests_a": 58142,
+      "failures_a": 0,
+      "p50_a_ms": 8.875,
+      "p95_b_ms": 22.078,
+      "requests_b": 58142,
+      "failures_b": 0,
+      "p50_b_ms": 8.898,
+      "pairs": 58142,
+      "difference_ms": 0.0083,
+      "se_ms": 0.0362,
+      "difference_p95_ms": 14.368,
+      "difference_median_ms": -0.043
+    },
+    {
+      "round": 2,
+      "arm_a": "shared",
+      "arm_b": "copy",
+      "servers": {
+        "a": {
+          "arm": "shared",
+          "port": 61454
+        },
+        "b": {
+          "arm": "copy",
+          "port": 61455
+        }
+      },
+      "documents_written": 24,
+      "write_errors": 0,
+      "writes_interval_s": 5.0,
+      "seconds": 120.0,
+      "p95_a_ms": 22.527,
+      "requests_a": 57709,
+      "failures_a": 0,
+      "p50_a_ms": 8.932,
+      "p95_b_ms": 22.242,
+      "requests_b": 57709,
+      "failures_b": 0,
+      "p50_b_ms": 8.868,
+      "pairs": 57709,
+      "difference_ms": 0.1007,
+      "se_ms": 0.0368,
+      "difference_p95_ms": 14.618,
+      "difference_median_ms": 0.077
+    }
+  ],
+  "crossover": {
+    "grow_ms": -0.0462,
+    "offset_ms": 0.0545,
+    "floor_ms": 0.0506,
+    "offset_round_1_ms": 0.0083,
+    "offset_round_2_ms": 0.1007
+  },
+  "blocks": 24,
+  "command": "python -m bench.loadrows --seconds 120 --users 10",
+  "notes": [
+    "# The shared grow under load \u2014 two servers, arms swapped (L23, M40, M42)",
+    "",
+    "Command: `python -m bench.loadrows --seconds 120 --users 10` \u00b7 commit `f02cf11` \u00b7 platform: Windows-11-10.0.26300-SP0",
+    "",
+    "2 rounds of 120 s, 10 unpaced users, one client process per user with persistent keep-alive connections. Each round boots two servers over two copies of the same database, one per arm, and swaps which server holds which arm: `shared_refresh` is read at boot, so a server cannot hold both. A writer on its own connections appends the same generated document to both databases every 5 s, so both views grow through the same appends. Every query is timed on both servers back to back, with the order alternating per query.",
+    "",
+    "| round | server A | server B | p95 A ms | p95 B ms | pairs | difference A-B ms | standard error ms | failures A/B |",
+    "|---|---|---|---|---|---|---|---|---|",
+    "| 1 | copy | shared | 22.25 | 22.08 | 58142 | +0.008 | 0.036 | 0/0 |",
+    "| 2 | shared | copy | 22.53 | 22.24 | 57709 | +0.101 | 0.037 | 0/0 |",
+    "",
+    "## Crossover",
+    "",
+    "| quantity | value |",
+    "|---|---|",
+    "| grow's cost, copy minus shared | **-0.046 ms** |",
+    "| two servers' own offset | +0.054 ms |",
+    "| floor, 95% on the grow's cost | 0.0506 ms |",
+    "| per-round fits, A-B in each round | +0.008 and +0.101 ms |",
+    "| documents appended per arm | 24 |",
+    "| failures, both arms, both rounds | 0 |",
+    "",
+    "## Interpretation",
+    "",
+    "- **The load path does not resolve it.** Query p95 reads 22.24 ms after a copied grow and 22.30 ms after a shared one; the crossover puts the grow's cost at **-0.05 ms** against a **0.05 ms** floor. It also puts the two servers' own offset at +0.05 ms, which the crossover removes and the floor cannot: the swapping is what keeps this a reading of the grow rather than of the machine's two ports. So the copy is not replaced on this evidence - the memory saving stays a reading, and the load path is only bounded.",
+    "- **What the cancellation assumes.** The two servers' offset is assumed not to move between rounds; their per-round fits differ by -0.09 ms, which is a bound on that assumption rather than a measurement of it. The floor carries the per-query standard error of each round, not this drift.",
+    "- **One machine, synthetic corpus.** The corpus is generated text over a 300-word vocabulary at 34 chunks, grown by 24 appends, so the block count is representative and the text is not. The crossover assumes the two rounds meet the same host conditions, which `results/noise-floor.md` says is the thing this machine cannot check.",
+    ""
+  ]
+}

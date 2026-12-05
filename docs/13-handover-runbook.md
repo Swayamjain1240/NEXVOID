@@ -86,7 +86,7 @@ repository is not reproducible, this receipt is the answer.
 | exact cache: 90.0% hits on a repeat mix, 1.64 ms vs 2.39 ms, tenant and date probes | `results/cache.md` |
 | incremental growth: 34 / 1k / 10k chunks, cold start 47.8 ms → 12.9 s, append 27 / 84 / 575 ms — 19.7× cheaper than the rebuild beside it | `results/scale.md` |
 | incremental revise and delete: 34 / 1k / 10k chunks, revise 13 / 20 / 344 ms and delete 3 / 14 / 215 ms — 36.2× and 58.0× under the rebuild beside them, and the pruned view's top 5 matches a fresh build's at 1k and 10k | `results/scale-m39.md` |
-| vector rows shared instead of copied at 10,050 chunks: a grow holds **0.0 MB against 39.5 MB** (the 39.3 MB matrix) over ten grows, at a grow cost of 332.2 ms against 344.5 ms, and the request p95 moves **-0.73 ms** inside a **0.84 ms** floor on ten paired differences — the memory is a reading, the request path is only bounded | `results/copy-rows-paired.md` |
+| vector rows shared instead of copied at 10,050 chunks: a grow holds **0.0 MB against 39.5 MB** (the 39.3 MB matrix) over ten grows, at a grow cost of 332.2 ms against 344.5 ms, and the request p95 moves **-0.73 ms** inside a **0.84 ms** floor on ten paired differences — the memory is a reading, the request path is only bounded; on the request path itself (M42) `ATLAS_SHARED_REFRESH` is read at boot, so two rounds swap the arms between two servers and the crossover gives a grow cost of **-0.05 ms inside a 0.05 ms floor** (p95 22.24 vs 22.30 ms, ~58,000 paired requests per round, 0 failures) | `results/copy-rows-paired.md`, `results/load-rows.md` |
 | Determinism: the eval command run twice, 0 differences (NFR-15) | `results/determinism.md` |
 
 ### Capacity knobs (M23/M24)
@@ -97,6 +97,7 @@ repository is not reproducible, this receipt is the answer.
 | `ATLAS_MAX_WAITING` | 64 | requests allowed to wait for a slot |
 | `ATLAS_ADMISSION_WAIT_MS` | 25 | how long a waiter waits before `503 OVERLOADED` |
 | `ATLAS_CACHE_SIZE` | 256 | exact-answer cache entries per process; 0 disables it (the load reports set 0) |
+| `ATLAS_SHARED_REFRESH` | 0 | M42: grow the vector rows as shared blocks instead of copying (a server holds one arm, so the report swaps it between two); production stays the copy |
 | `ATLAS_RELOAD_MS` | 1000 | how often a serving process checks the store for an ingest; 0 disables the check. The check is one row read of a trigger-maintained `corpus_version`, not a re-hash of the corpus, and since M31 it runs on one background thread per tenant rather than on whichever request arrived first in the interval |
 
 `atlas.cli serve --workers N` runs N processes behind one listening socket (the portable form of
