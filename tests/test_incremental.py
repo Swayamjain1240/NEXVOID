@@ -169,6 +169,31 @@ def test_a_deleted_document_is_pruned_without_a_rebuild(mini_store):
     assert [passage.chunk_id for passage in pruned] == [passage.chunk_id for passage in fresh]
 
 
+def test_compaction_reclaims_the_rows_a_deletion_left(mini_store):
+    """M45: compaction is the rebuild that drops the tombstones, swapped in like a growth."""
+    index = HybridIndex(mini_store)
+    index.search("grading", tenant_id="campus", k=3)
+    built = index.view("campus")
+    chunks = list(built._chunks)
+    assert mini_store.delete_document(tenant_id="campus", doc_id="grading-system") > 0
+    assert index.refresh("campus") == "prune"
+    held = index.view("campus")
+    assert held._live is not None and len(held._chunks) > len(held._live)
+    assert index.compact("campus") == "compacted"
+    compacted = index.view("campus")
+    # the swap rule, as every growth has it: a request holding the old view finishes
+    assert compacted is not held
+    assert built._chunks == chunks  # the held view was not written back to
+    # every slot a compacted view holds is live: the tombstoned rows are gone
+    assert len(compacted._chunks) < len(held._chunks)
+    assert compacted._live is None
+    assert compacted._removed == frozenset()
+    assert all(passage.doc_id != "grading-system" for passage in
+               index.search("grade points", tenant_id="campus", k=5))
+    # nothing to build is "missing", like a check on a tenant with no view
+    assert index.compact("nobody") == "missing"
+
+
 def test_the_cli_deletes_a_document_without_a_rebuild(tmp_path, capsys):
     """M39: the tombstone is reachable from the shell, `atlas delete --tenant --doc`."""
     db = tmp_path / "atlas-cli.db"

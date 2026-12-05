@@ -7,7 +7,7 @@ VENV_PY ?= $(PY)
 # on a Windows checkout the venv interpreter is .venv/Scripts/python.exe;
 # on Unix .venv/bin/python - set VENV_PY accordingly when using venv targets.
 
-.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive soak-writes load-rows dashboard trace gate-demo check ci setup ingest serve handover tenancy backup restore rerank-large scale-m39 copy-rows copy-rows-paired
+.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive soak-writes compact load-rows dashboard trace gate-demo check ci setup ingest serve handover tenancy backup restore rerank-large scale-m39 copy-rows copy-rows-paired
 
 corpus:
 	$(PY) scripts/check_corpus.py
@@ -108,6 +108,10 @@ soak-writes:
 # M42: the shared grow on the request path, two servers with the arms swapped per round
 load-rows:
 	$(PY) -m bench.loadrows
+
+# M45: the rebuild that reclaims a tenant's tombstones, weighed against the rows it held
+compact:
+	$(PY) -m bench.compact
 
 # stage-2 layer 2 (M9): injection suite, tenant probes, log audit, degraded mode
 safety:

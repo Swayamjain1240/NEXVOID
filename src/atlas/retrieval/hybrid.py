@@ -48,6 +48,30 @@ class HybridIndex:
             self._views.pop(tenant_id, None)
             self._versions.pop(tenant_id, None)
 
+    def compact(self, tenant_id: str) -> str:
+        """Rebuild one tenant's view from the store, dropping the tombstones (M45).
+
+        A deletion and a re-ingest leave their old slots, postings and vector rows in the
+        view until a rebuild (M39, M43): that is the trade the tombstone makes for its
+        time. This is the rebuild performed for one tenant, and it is the only thing that
+        reclaims those rows. The new view is swapped in like a growth, so a request that
+        already holds the old one finishes against it; the cost is the cold start's, and
+        it is not a request path - nothing calls it per query.
+
+        Returns "compacted", or "missing" when the tenant has no documents to build.
+        """
+        if not tenant_id:
+            raise InputError("empty tenant_id")
+        with self._lock:
+            chunks = self._store.list_chunks(tenant_id=tenant_id)
+            if not chunks:
+                self._views.pop(tenant_id, None)
+                self._versions.pop(tenant_id, None)
+                return "missing"
+            self._views[tenant_id] = TenantView(chunks, settings=self._settings)
+            self._versions[tenant_id] = self._store.corpus_version(tenant_id)
+            return "compacted"
+
     def refresh(self, tenant_id: str, *, shared: bool = False) -> str:
         """Pick up a write without dropping the view (M26, M39).
 
