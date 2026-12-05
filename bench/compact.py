@@ -9,8 +9,8 @@ reclaiming them takes.
 The dead rows are made the way the write path makes them: a share of the documents is
 deleted in the store and the same share is re-ingested at its unchanged effective date.
 One `refresh()` then tombstones all of them, as the reload thread would. A re-ingest
-only has dead rows at a *synthetic* level, where every document has the same six
-sections: the same chunk ids come back with different text. At 34 chunks the re-ingested
+only has dead rows at a *synthetic* level, where every document has the same sections,
+so the same chunk ids come back with different text. At 34 chunks the re-ingested
 document is a real one, so its chunk count changes and the old ids are missing instead -
 still tombstones, but the row counts are not the synthetic ones.
 
@@ -187,7 +187,7 @@ def render(rows: list[dict], commit: str) -> list[str]:
         "",
         "- At 34 chunks the re-ingested document is a real one, so its chunk count changes "
         "and the old ids are missing instead of re-ingested: the tombstones are the same "
-        "kind, the row counts are not the synthetic six. `results/compact.md` says so in its "
+        "kind, the row counts are not the synthetic three. `results/compact.md` says so in its "
         "own row rather than smoothing it over.",
         "",
         "- The synthetic levels are generated text over a 300-word vocabulary: good for "
