@@ -148,20 +148,34 @@ def measure(target: int, folder: Path) -> dict:
         revise_mode, revise_ms = timed_refresh(index)
         after_revise = store.stats(tenant_id=TENANT)["chunks"]
 
+        # the prune is priced on a view built from the store as it is now. The append and the
+        # revision above leave the old rows on the idf they were built with (L21), so
+        # comparing a pruned view carrying that history against a fresh build would measure
+        # that approximation rather than the tombstone.
+        prune_source = HybridIndex(store)
+        prune_source.search(query := QUERIES[0], tenant_id=TENANT, k=5)  # build the view
         deleted_doc = doc_ids[-1]
         started = time.perf_counter()
         deleted_chunks = store.delete_document(tenant_id=TENANT, doc_id=deleted_doc)
         delete_ingest_s = time.perf_counter() - started
-        delete_mode, delete_ms = timed_refresh(index)
+        delete_mode, delete_ms = timed_refresh(prune_source)
         after_delete = store.stats(tenant_id=TENANT)["chunks"]
         # a tombstoned slot is never scored, so this asks the question the test asks on the
         # mini corpus: does the pruned view order the way a build without the document does?
-        query = QUERIES[0]
-        pruned = [passage.chunk_id for passage in index.search(query, tenant_id=TENANT, k=5)]
-        fresh = [
-            passage.chunk_id
+        pruned = {
+            passage.chunk_id: passage.score
+            for passage in prune_source.search(query, tenant_id=TENANT, k=5)
+        }
+        fresh = {
+            passage.chunk_id: passage.score
             for passage in HybridIndex(store).search(query, tenant_id=TENANT, k=5)
-        ]
+        }
+        # the grown view's order is append order and a rebuild's is (seq, chunk_id), so a
+        # tie can come back in a different order; the scores are the thing being compared
+        shared = set(pruned) & set(fresh)
+        score_gap = max(
+            (abs(pruned[chunk_id] - fresh[chunk_id]) for chunk_id in shared), default=0.0
+        )
     finally:
         store.close()
     return {
@@ -190,7 +204,9 @@ def measure(target: int, folder: Path) -> dict:
         "delete_ms": round(delete_ms, 2),
         "delete_mode": delete_mode,
         "chunks_after_delete": after_delete,
-        "delete_matches_fresh": pruned == fresh,
+        "delete_matches_fresh": list(pruned) == list(fresh),
+        "delete_same_set": set(pruned) == set(fresh),
+        "delete_max_score_gap": round(score_gap, 12),
     }
 
 
