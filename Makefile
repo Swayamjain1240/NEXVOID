@@ -7,7 +7,7 @@ VENV_PY ?= $(PY)
 # on a Windows checkout the venv interpreter is .venv/Scripts/python.exe;
 # on Unix .venv/bin/python - set VENV_PY accordingly when using venv targets.
 
-.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive dashboard trace gate-demo check ci setup ingest serve handover tenancy backup restore rerank-large
+.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive dashboard trace gate-demo check ci setup ingest serve handover tenancy backup restore rerank-large scale-m39
 
 corpus:
 	$(PY) scripts/check_corpus.py
@@ -88,6 +88,10 @@ cache:
 # M26: cold start, query and ingest cost at 34 / 1k / 10k chunks
 scale:
 	$(PY) -m bench.scale
+
+# M39: the same levels with a revised document and a deletion priced beside the rebuild
+scale-m39:
+	$(PY) -m bench.scale --out scale-m39
 
 # stage-2 layer 2 (M9): injection suite, tenant probes, log audit, degraded mode
 safety:

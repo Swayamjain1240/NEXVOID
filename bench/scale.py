@@ -15,6 +15,7 @@ Run: python -m bench.scale
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import sys
@@ -126,11 +127,22 @@ def measure(target: int, folder: Path) -> dict:
         # M39: the two changes that used to rebuild, priced against the rebuild above. A
         # revision is a dated re-ingest of an existing document, so it closes the open one.
         doc_ids = sorted({chunk.doc_id for chunk in store.list_chunks(tenant_id=TENANT)})
+        # a revision has to change the text: re-ingesting the same file is a no-op on the
+        # content hash, and would time a `refresh()` that correctly answers "none"
+        source = document_path(target, folder, doc_ids[0]).read_text(encoding="utf-8")
+        revised_path = folder / f"{doc_ids[0]}@rev.md"
+        revised_path.write_text(
+            source
+            + "\n## Revision note\n\nThis revision took effect on 1 January 2026 and "
+            "restates the policy above in full.\n",
+            encoding="utf-8",
+        )
         started = time.perf_counter()
         revise_chunks = store.upsert_document(
             tenant_id=TENANT,
-            path=document_path(target, folder, doc_ids[0]),
+            path=revised_path,
             effective=REVISION_DATE,
+            doc_id=doc_ids[0],
         )
         revise_ingest_s = time.perf_counter() - started
         revise_mode, revise_ms = timed_refresh(index)
@@ -182,14 +194,15 @@ def measure(target: int, folder: Path) -> dict:
     }
 
 
-def render(rows: list[dict], payload: dict) -> list[str]:
+def render(rows: list[dict], payload: dict, stem: str = "scale") -> list[str]:
     first, last = rows[0], rows[-1]
+    command = "python -m bench.scale" + ("" if stem == "scale" else f" --out {stem}")
     grown = sorted({row["grow_chunks"] for row in rows})
     grown_range = str(grown[0]) if len(grown) == 1 else f"{grown[0]}-{grown[-1]}"
     lines = [
         "# Cold start, query cost and write cost at 34 / 1k / 10k chunks (M26/M39, NFR-03)",
         "",
-        f"Command: `python -m bench.scale` · commit `{payload['provenance']['commit']}` · "
+        f"Command: `{command}` · commit `{payload['provenance']['commit']}` · "
         f"platform: {payload['provenance']['platform']}",
         "",
         "| chunks | documents | ingest s | cold start ms | warm p50 ms | warm p95 ms "
@@ -268,18 +281,37 @@ def render(rows: list[dict], payload: dict) -> list[str]:
         "to be rewritten. A deletion also keeps its memory until the next rebuild, which is "
         "what a tombstone trades for the time above.",
         "",
+        "- Every ratio above is against the rebuild measured beside it in this run. The M26 "
+        "report measured **11,311 ms** for the same rebuild at 10k chunks "
+        "(`results/scale.md`), and this session's rebuild landed at "
+        f"**{last['rebuild_ms']:.0f} ms** - the session movement L19 prices, not a code "
+        "change, which is why this report has its own stem and does not replace that one.",
+        "",
     ]
     return lines
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="cold start, query and write cost at 34 / 1k / 10k chunks"
+    )
+    parser.add_argument(
+        "--out",
+        default="scale",
+        help="report stem; a re-run lands under its own name instead of replacing one",
+    )
+    args = parser.parse_args(argv)
     folder = Path(tempfile.mkdtemp())
     rows = [measure(target, folder) for target in LEVELS]
     payload = {"provenance": provenance(), "rows": rows, "grow_docs": GROW_DOCS}
-    payload["notes"] = render(rows, payload)
+    payload["notes"] = render(rows, payload, args.out)
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / "scale.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    (RESULTS / "scale.md").write_text("\n".join(payload["notes"]) + "\n", encoding="utf-8")
+    (RESULTS / f"{args.out}.json").write_text(
+        json.dumps(payload, indent=2), encoding="utf-8"
+    )
+    (RESULTS / f"{args.out}.md").write_text(
+        "\n".join(payload["notes"]) + "\n", encoding="utf-8"
+    )
     for row in rows:
         print(
             f"  {row['chunks']:>6} chunks: cold {row['cold_ms']:.1f} ms · warm p50 "
@@ -288,7 +320,7 @@ def main() -> int:
             f"{row['revise_ms']:.1f} ms ({row['revise_mode']}) · delete "
             f"{row['delete_ms']:.1f} ms ({row['delete_mode']})"
         )
-    print("written: results/scale.md, results/scale.json")
+    print(f"written: results/{args.out}.md, results/{args.out}.json")
     return 0
 
 
