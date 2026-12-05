@@ -213,6 +213,9 @@ def measure(target: int, folder: Path) -> dict:
 def render(rows: list[dict], payload: dict, stem: str = "scale") -> list[str]:
     first, last = rows[0], rows[-1]
     command = "python -m bench.scale" + ("" if stem == "scale" else f" --out {stem}")
+    matched = [row for row in rows if row["delete_matches_fresh"]]
+    missed = [row for row in rows if not row["delete_matches_fresh"]]
+    missed_row = missed[0] if missed else None
     grown = sorted({row["grow_chunks"] for row in rows})
     grown_range = str(grown[0]) if len(grown) == 1 else f"{grown[0]}-{grown[-1]}"
     lines = [
@@ -285,9 +288,20 @@ def render(rows: list[dict], payload: dict, stem: str = "scale") -> list[str]:
         "and vector rows, the index's live set stops ranking them, and BM25's idf is recomputed "
         "over the vocabulary. Reclaiming those rows is compaction, i.e. the rebuild beside it, "
         "and is not attempted here.",
-        "- A tombstoned slot is filtered before it is scored, so the pruned view's top 5 "
-        f"{'matches' if all(row['delete_matches_fresh'] for row in rows) else 'does not match'} "
-        "a fresh build's at every level (`delete_matches_fresh` in `results/scale.json`).",
+        f"- A tombstoned slot is filtered before it is scored, and a prune's BM25 half is "
+        "exact: the live document count and every document frequency drop with the deleted "
+        "chunks. The dense rows keep the idf they were embedded with (L21), so the top 5 a "
+        f"pruned view returns matches a fresh build's at {_levels(matched)} chunks"
+        + (
+            f", and not at {_levels(missed)}: there the delete takes "
+            f"{missed_row['deleted_chunks'] / missed_row['chunks_after_revise'] * 100.0:.0f}% "
+            f"of the corpus, so a score moves by {missed_row['delete_max_score_gap']:.1e} "
+            "and the order changes - the baked-in idf, not the tombstone"
+            if missed
+            else ""
+        )
+        + f" (`delete_matches_fresh`, `delete_max_score_gap` in `results/{stem}.json`). "
+        "`tests/test_incremental.py` makes the same comparison on the mini corpus.",
         "- The synthetic levels are generated text over a 300-word vocabulary: good for "
         "tokenising and scoring cost, meaningless for answer quality. Quality claims stay on "
         "the frozen sets.",
@@ -305,6 +319,14 @@ def render(rows: list[dict], payload: dict, stem: str = "scale") -> list[str]:
         "",
     ]
     return lines
+
+
+def _levels(rows: list[dict]) -> str:
+    """The chunk counts of these rows, as '1053 and 10053' or '34'."""
+    if not rows:
+        return "no level"
+    counts = [str(row["chunks"]) for row in rows]
+    return counts[0] if len(counts) == 1 else " and ".join([", ".join(counts[:-1]), counts[-1]])
 
 
 def main(argv: list[str] | None = None) -> int:
