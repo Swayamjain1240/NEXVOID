@@ -258,13 +258,10 @@ def crossover(rounds: list[dict]) -> dict:
     }
 
 
-def _median(rows: list[dict], key: str) -> float | None:
-    values = [row[key] for row in rows if row[key] is not None]
-    return percentile(values, 50.0) if values else None
-
-
 def render(payload: dict) -> list[str]:
     rounds, combined = payload["rounds"], payload["crossover"]
+    # a report written before the key was renamed carries it under the old name
+    appended = payload.get("documents_written", payload.get("blocks", 0))
     grow, offset, floor = combined["grow_ms"], combined["offset_ms"], combined["floor_ms"]
     copied = [
         row["p95_a_ms"] if row["arm_a"] == "copy" else row["p95_b_ms"] for row in rounds
@@ -311,7 +308,7 @@ def render(payload: dict) -> list[str]:
         f"| floor, 95% on the grow's cost | {floor if floor is not None else 'unknown'} ms |",
         f"| per-round fits, A-B in each round | {combined['offset_round_1_ms']:+.3f} and "
         f"{combined['offset_round_2_ms']:+.3f} ms |",
-        f"| documents appended per arm | {payload.get('blocks', 0)} |",
+        f"| documents appended per arm | {appended} |",
         f"| failures, both arms, both rounds | {failures} |",
         "",
         "## Interpretation",
@@ -358,8 +355,9 @@ def render(payload: dict) -> list[str]:
         "standard error of each round, not this drift.",
         "- **One machine, synthetic corpus.** The corpus is generated text over a 300-word "
         "vocabulary at 34 chunks, grown by "
-        f"{payload.get('blocks', 0)} appends, so the block count is representative and the "
-        "text is not. The crossover assumes the two rounds meet the same host conditions, "
+        f"{appended} appends, so the block count is representative "
+        "and the text is not. The crossover assumes the two rounds meet the same host "
+        "conditions, "
         "which `results/noise-floor.md` says is the thing this machine cannot check.",
         "",
     ]
@@ -375,12 +373,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--token", default="")
     parser.add_argument(
         "--rounds", type=int, default=ROUNDS,
-        help="an even count: each pair of rounds cancels the two servers' offset",
+        help="the crossover needs one pair of rounds; any other count is refused",
     )
     parser.add_argument("--out", default="load-rows")
     args = parser.parse_args(argv)
-    if args.rounds < 2 or args.rounds % 2:
-        raise SystemExit("--rounds must be even and at least 2")
+    if args.rounds != ROUNDS:
+        raise SystemExit(
+            f"--rounds must be {ROUNDS}: the crossover needs exactly one pair of rounds"
+        )
     answerable, _ = load_questions()
     questions = [item["query"] for item in answerable]
     folder = Path(tempfile.mkdtemp())
@@ -416,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         "writer_seconds": WRITER_SECONDS,
         "rounds": rounds,
         "crossover": combined,
-        "blocks": rounds[0].get("documents_written", 0),
+        "documents_written": rounds[0].get("documents_written", 0),
         "command": command,
     }
     payload["notes"] = render(payload)
