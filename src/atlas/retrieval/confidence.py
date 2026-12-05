@@ -19,6 +19,7 @@ from ..config import Settings
 from ..interfaces import Passage
 from ..text.tokenize import bigrams, tokenize
 from .rerank import Reranker
+from .rows import SharedRows, dense_row
 from .timing import stamp, start
 
 
@@ -29,7 +30,7 @@ class Confidence:
         self,
         *,
         idf: dict[str, float],
-        matrix: np.ndarray,
+        matrix: np.ndarray | SharedRows,
         embedder,
         index_of: dict[str, int],
         tokens: list[frozenset[str]],
@@ -67,7 +68,8 @@ class Confidence:
         if query_vec is None or self._settings.perf_naive:
             query_vec = self.embed_query(query, timings=timings)
         started = start()
-        cosine = float(np.dot(self._matrix[position], query_vec))
+        # M40/L23: a shared grow keeps the rows as blocks, so this asks for one row
+        cosine = float(np.dot(dense_row(self._matrix, position), query_vec))
         stamp(timings, "cosine_ms", started)
         started = start()
         if self._settings.perf_naive:

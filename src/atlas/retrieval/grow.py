@@ -21,6 +21,12 @@ them, and BM25's document frequencies are decremented by the removed chunks - O(
 plus the O(vocabulary) idf recomputation an append already pays. Reclaiming a tombstone's rows
 is compaction, i.e. a rebuild, and is not done here.
 
+M40 takes L23's last item: a grow can keep the vector rows as blocks shared with the
+view it grew from (`SharedRows`) instead of `np.vstack`, so no second 39.5 MB matrix is
+allocated at 10k chunks. Scoring then pays one dot per block, priced in
+`results/copy-rows.md`. The default stays the copy, so every committed latency number
+still belongs to the code that produced it.
+
 What is still not patched is a chunk whose *text* changed under the same id (a re-ingest at an
 unchanged effective date): a posting list and a vector row would both have to be rewritten, so
 `HybridIndex.refresh` rebuilds for it. The other limit is unchanged from M26: existing vectors
@@ -40,6 +46,7 @@ from .confidence import Confidence
 from .embedder import build_embedder
 from .fingerprint import corpus_fingerprint
 from .learned import build_reranker
+from .rows import SharedRows, matrix_of
 from .sparse import BM25Index
 from .view import TenantView
 from .windows import WindowMask
@@ -51,6 +58,7 @@ def grown_view(
     *,
     rewritten: list[StoredChunk] = (),
     removed: frozenset[str] = frozenset(),
+    shared: bool = False,
 ) -> TenantView:
     """The same view plus `new_chunks`, with `rewritten` rows and `removed` ids applied (M39).
 
@@ -89,11 +97,18 @@ def grown_view(
     grown._embedder = build_embedder(
         view._settings.embedder_kind, sparse.idf, settings=view._settings
     )
-    grown._matrix = (
-        np.vstack([view._matrix, grown._embedder.embed(texts)])
-        if new_chunks
-        else view._matrix
-    )
+    if new_chunks:
+        fresh = grown._embedder.embed(texts)
+        if shared:
+            # M40/L23: the rows are blocks kept by reference, so no second matrix is
+            # alive while this grow runs; `rows.dense_scores` walks the blocks instead.
+            base = view._matrix
+            base = base if isinstance(base, SharedRows) else SharedRows.of(base)
+            grown._matrix = base.appended(fresh)
+        else:
+            grown._matrix = np.vstack([matrix_of(view._matrix), fresh])
+    else:
+        grown._matrix = view._matrix
 
     tokens, pairs = list(view._tokens), list(view._pairs)
     features = dict(view._features)

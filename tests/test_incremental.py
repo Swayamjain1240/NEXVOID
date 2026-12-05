@@ -19,6 +19,7 @@ import urllib.request
 from atlas import cli
 from atlas.config import SETTINGS
 from atlas.retrieval import HybridIndex
+from atlas.retrieval.grow import grown_view
 from atlas.server import ServerState, make_server
 from atlas.store import Store
 from tests.conftest import MINI_CORPUS
@@ -166,6 +167,50 @@ def test_the_cli_deletes_a_document_without_a_rebuild(tmp_path, capsys):
         assert store.stats(tenant_id="campus") == {"documents": 0, "chunks": 0}
     finally:
         store.close()
+
+
+def test_a_shared_grow_keeps_the_old_rows_by_reference(mini_store, tmp_path):
+    """M40/L23: the rows are blocks, so a grow copies no matrix and ranks the same."""
+    index = HybridIndex(mini_store)
+    index.search("attendance", tenant_id="campus", k=1)
+    built = index.view("campus")
+    matrix = built._matrix
+    _add(mini_store, tmp_path, "library-rules.md", NEW_DOC)
+    assert index.refresh("campus", shared=True) == "extend"
+    grown = index.view("campus")
+    added = len(grown._chunks) - len(built._chunks)
+    assert len(grown._matrix.blocks) == 2
+    assert grown._matrix.blocks[0] is matrix  # the rows already held were not copied
+    assert grown._matrix.blocks[1].shape[0] == added
+    # the block-wise scores order exactly like a copied matrix, from the same base view:
+    # a fresh index now would embed the old rows on the new idf, which is L21, not L23
+    query = "attendance for every course"
+    new = [chunk for chunk in mini_store.list_chunks(tenant_id="campus")
+           if chunk.chunk_id not in built._index_of]
+    copied = grown_view(built, new)
+    shared = grown_view(built, new, shared=True)
+    assert [p.chunk_id for p in shared.search(query, k=5, mode="hybrid")] == [
+        p.chunk_id for p in copied.search(query, k=5, mode="hybrid")
+    ]
+    # the gate reads a single row, so the shared rows have to answer there too
+    shared_gate = shared.diagnose(query, shared.search(query, k=1, mode="hybrid")[0])
+    copied_gate = copied.diagnose(query, copied.search(query, k=1, mode="hybrid")[0])
+    assert abs(shared_gate["confidence"] - copied_gate["confidence"]) < 1e-9
+
+
+def test_a_copied_grow_after_a_shared_one_still_makes_one_matrix(mini_store, tmp_path):
+    """M40: the two kinds of grow mix, and only the copied one holds a matrix."""
+    index = HybridIndex(mini_store)
+    index.search("attendance", tenant_id="campus", k=1)
+    _add(mini_store, tmp_path, "library-rules.md", NEW_DOC)
+    index.refresh("campus", shared=True)
+    _add(mini_store, tmp_path, "exam-rules.md", EXAM_DOC)
+    assert index.refresh("campus") == "extend"
+    grown = index.view("campus")
+    assert not hasattr(grown._matrix, "blocks")
+    assert grown._matrix.shape[0] == len(grown._chunks)
+    hits = index.search("examination malpractice", tenant_id="campus", k=3)
+    assert hits and hits[0].doc_id == "exam-rules"
 
 
 def test_refresh_is_a_no_op_when_nothing_was_ingested(mini_store):

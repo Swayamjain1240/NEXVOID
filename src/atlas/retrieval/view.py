@@ -18,6 +18,7 @@ from .fingerprint import corpus_fingerprint
 from .fuse import rrf
 from .learned import build_reranker
 from .passages import to_passages
+from .rows import dense_scores
 from .sparse import BM25Index
 from .timing import stamp, start
 from .windows import WindowMask
@@ -199,7 +200,8 @@ class TenantView:
         if query_vec is None:
             query_vec = self.embed_query(query, timings=timings)
         started = start()
-        scores = (self._matrix @ query_vec).tolist()
+        # M40/L23: the rows may be blocks shared with the view this one grew from
+        scores = dense_scores(self._matrix, query_vec)
         candidates = [
             (idx, score)
             for idx, score in enumerate(scores)

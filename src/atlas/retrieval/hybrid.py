@@ -48,7 +48,7 @@ class HybridIndex:
             self._views.pop(tenant_id, None)
             self._versions.pop(tenant_id, None)
 
-    def refresh(self, tenant_id: str) -> str:
+    def refresh(self, tenant_id: str, *, shared: bool = False) -> str:
         """Pick up a write without dropping the view (M26, M39).
 
         "extend" appends chunks that were not there before. "revise" applies a closed revision
@@ -60,12 +60,14 @@ class HybridIndex:
         means no view was built yet.
 
         The check is one row read (M30). The view is looked up first, so a tenant nobody has
-        asked about costs nothing at all.
+        asked about costs nothing at all. `shared` (M40, L23) grows the vector rows as blocks
+        kept by reference instead of copying the matrix; the default is the copy, so a caller
+        opts in by name.
         """
         with self._lock:
-            return self._refresh_locked(tenant_id)
+            return self._refresh_locked(tenant_id, shared=shared)
 
-    def _refresh_locked(self, tenant_id: str) -> str:
+    def _refresh_locked(self, tenant_id: str, *, shared: bool = False) -> str:
         view = self._views.get(tenant_id)
         if view is None:
             return "missing"
@@ -98,7 +100,7 @@ class HybridIndex:
         # structure nothing writes to, and the next request finds the new one. M39 uses the
         # same swap for a closed window and for a deletion.
         self._views[tenant_id] = grown_view(
-            view, new, rewritten=rewritten, removed=removed
+            view, new, rewritten=rewritten, removed=removed, shared=shared
         )
         self._versions[tenant_id] = version
         if rewritten or removed:
