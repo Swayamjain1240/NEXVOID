@@ -336,7 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--out",
         default="scale",
-        help="report stem; a re-run lands under its own name instead of replacing one",
+        help="report stem under results/ (default scale); pass a new one to keep a "
+        "committed report in place",
     )
     args = parser.parse_args(argv)
     folder = Path(tempfile.mkdtemp())
