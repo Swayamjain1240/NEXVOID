@@ -85,7 +85,7 @@ repository is not reproducible, this receipt is the answer.
 | exact cache: 90.0% hits on a repeat mix, 1.64 ms vs 2.39 ms, tenant and date probes | `results/cache.md` |
 | incremental growth: 34 / 1k / 10k chunks, cold start 47.8 ms → 12.9 s, append 27 / 84 / 575 ms — 19.7× cheaper than the rebuild beside it | `results/scale.md` |
 | incremental revise and delete: 34 / 1k / 10k chunks, revise 13 / 20 / 344 ms and delete 3 / 14 / 215 ms — 36.2× and 58.0× under the rebuild beside them, and the pruned view's top 5 matches a fresh build's at 1k and 10k | `results/scale-m39.md` |
-| vector rows shared instead of copied at 10,050 chunks: a grow holds **0.0 MB against 39.5 MB** (the 39.3 MB matrix) over ten grows, at a grow cost of 427.4 ms against 438.5 ms, and the request p95 moves **-1.43 ms** inside a 69.72 ms within-arm floor — the memory is a reading, the request path is only bounded | `results/copy-rows.md` |
+| vector rows shared instead of copied at 10,050 chunks: a grow holds **0.0 MB against 39.5 MB** (the 39.3 MB matrix) over ten grows, at a grow cost of 332.2 ms against 344.5 ms, and the request p95 moves **-0.73 ms** inside a **0.84 ms** floor on ten paired differences — the memory is a reading, the request path is only bounded | `results/copy-rows-paired.md` |
 | Determinism: the eval command run twice, 0 differences (NFR-15) | `results/determinism.md` |
 
 ### Capacity knobs (M23/M24)
@@ -199,12 +199,13 @@ not the missing lever and the 8 h this row carried is spent as a negative result
 The vector-row copy row has left too, and it was measured rather than scheduled: `SharedRows`
 keeps the rows as blocks and `refresh(shared=True)` appends one, so at **10,050 chunks** a grow
 holds **0.0 MB against 39.5 MB** for the copy - the 39.3 MB matrix - over ten grows, and the
-grow itself costs 427.4 ms against 438.5 ms (`results/copy-rows.md`, M40). What does not
-resolve is the request path: p95 reads 44.22 ms after a shared grow against 45.65 ms after a
-copied one, a **-1.43 ms** difference inside a **69.72 ms** within-arm floor, so the 39.5 MB
-is a reading and the tail is only bounded. The default stays the copy, because every committed
-latency report belongs to the code that takes it and no load report has run against a shared
-grow.
+grow itself costs 332.2 ms against 344.5 ms (`results/copy-rows.md`,
+`results/copy-rows-paired.md`, M40). The first report measured the arms in long sequential
+blocks, so it could not resolve the request path; the interleaved re-measurement bounds it at
+**-0.73 ms inside a 0.84 ms** floor, the 95% interval on ten paired differences (p95 reads
+42.28 ms after a shared grow against 42.36 ms after a copied one), so the 39.5 MB is a reading
+and the tail is only bounded. The default stays the copy, because every committed latency
+report belongs to the code that takes it and no load report has run against a shared grow.
 
 The incremental revise/delete row has left too, and it was measured rather than scheduled: a
 revised document costs **344 ms** and a deletion **215 ms** at 10,053 chunks against the
