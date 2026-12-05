@@ -16,6 +16,7 @@ import time
 import urllib.parse
 import urllib.request
 
+from atlas import cli
 from atlas.config import SETTINGS
 from atlas.retrieval import HybridIndex
 from atlas.server import ServerState, make_server
@@ -143,6 +144,28 @@ def test_a_deleted_document_is_pruned_without_a_rebuild(mini_store):
     pruned = index.search(query, tenant_id="campus", k=5)
     fresh = HybridIndex(mini_store).search(query, tenant_id="campus", k=5)
     assert [passage.chunk_id for passage in pruned] == [passage.chunk_id for passage in fresh]
+
+
+def test_the_cli_deletes_a_document_without_a_rebuild(tmp_path, capsys):
+    """M39: the tombstone is reachable from the shell, `atlas delete --tenant --doc`."""
+    db = tmp_path / "atlas-cli.db"
+    doc = tmp_path / "grading-system.md"
+    doc.write_text(MINI_CORPUS["grading-system.md"], encoding="utf-8")
+    assert cli.main(["--db", str(db), "ingest", str(doc), "--tenant", "campus"]) == 0
+    capsys.readouterr()  # the ingest receipt is not what this test is about
+
+    assert cli.main(["--db", str(db), "delete", "--tenant", "campus",
+                     "--doc", "grading-system"]) == 0
+    assert "deleted" in capsys.readouterr().out
+    # a repeated delete is idempotent, like the store method it reaches
+    assert cli.main(["--db", str(db), "delete", "--tenant", "campus",
+                     "--doc", "grading-system"]) == 0
+    assert "nothing deleted" in capsys.readouterr().out
+    store = Store(db)
+    try:
+        assert store.stats(tenant_id="campus") == {"documents": 0, "chunks": 0}
+    finally:
+        store.close()
 
 
 def test_refresh_is_a_no_op_when_nothing_was_ingested(mini_store):

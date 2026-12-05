@@ -39,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
         return _backup(args)
     if args.command == "restore":
         return _restore(args)
+    if args.command == "delete":
+        return _delete(args)
     return _stats(args)
 
 
@@ -67,6 +69,13 @@ def _parser() -> argparse.ArgumentParser:
         help="answer against the revisions in force on this date (YYYY-MM-DD, M21)",
     )
     ask.add_argument("--raw", action="store_true", help="list retrieved passages instead")
+    delete_cmd = sub.add_parser(
+        "delete", help="remove one document and every revision of it (M39)"
+    )
+    # both are required: a deletion is the one write where landing in the default tenant
+    # by omission is a mistake nobody notices until a reader asks the wrong corpus
+    delete_cmd.add_argument("--tenant", required=True)
+    delete_cmd.add_argument("--doc", dest="doc_id", required=True, help="the document id")
     stats = sub.add_parser("stats", help="document and chunk counts")
     stats.add_argument("--tenant", default=SETTINGS.default_tenant)
     serve_cmd = sub.add_parser("serve", help="run the /v1/ask JSON API (stdio/jobs, no containers)")
@@ -132,6 +141,29 @@ def _restore(args: argparse.Namespace) -> int:
     print(
         f"[atlas] restored {args.db} from {args.source}: "
         f"{counts['documents']} documents, {counts['chunks']} chunks"
+    )
+    return 0
+
+
+def _delete(args: argparse.Namespace) -> int:
+    """Reach M39's tombstone from the shell: `atlas delete --tenant T --doc D`.
+
+    This is the same `Store.delete_document` the bench prices at 215 ms against a
+    12,452 ms rebuild, so a document can be withdrawn without Python and without
+    rebuilding the view. A document that is not there deletes nothing and says so on
+    stdout; that is why repeating the command is not an error (M39, L21).
+    """
+    store = Store(args.db)
+    try:
+        removed = store.delete_document(tenant_id=args.tenant, doc_id=args.doc_id)
+    finally:
+        store.close()
+    if not removed:
+        print(f"no document {args.doc_id!r} in tenant {args.tenant!r}; nothing deleted")
+        return 0
+    print(
+        f"deleted {args.doc_id!r} from tenant {args.tenant!r}: {removed} chunks "
+        "across every revision"
     )
     return 0
 
