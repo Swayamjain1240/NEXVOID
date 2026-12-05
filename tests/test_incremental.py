@@ -1,10 +1,11 @@
-"""M26/M39: growing, revising and pruning a view without rebuilding it.
+"""M26/M39/M43: growing, revising, pruning and re-ingesting a view without rebuilding it.
 
 The interesting failures are not "did the new chunk arrive" but "did the old ones survive":
-a chunk whose text changed under the same id cannot be patched into a posting list, and a view
-that appends anyway would answer with text the store no longer holds. M39 patches what can be
-patched - a closed revision window and a deletion - and the tests below hold it to the same
-standard: the old rows are still there, and a tombstoned slot is never scored.
+a chunk whose text changed under the same id must not answer from the old row, and a view that
+appends anyway would answer with text the store no longer holds. M39 patched a closed revision
+window and a deletion; M43 patches the re-ingest that keeps the id and changes the text by
+tombstoning the old row and appending the new one. The tests below hold every path to the
+same standard: the old rows are still there, and a tombstoned slot is never scored.
 """
 
 from __future__ import annotations
@@ -94,14 +95,34 @@ def test_a_growth_never_writes_to_the_view_a_request_holds(mini_store, tmp_path)
     assert grown is not held and len(grown._chunks) == len(chunks) + 2
 
 
-def test_a_changed_document_rebuilds(mini_store, tmp_path):
+def test_a_reingest_at_an_unchanged_date_is_patched(mini_store, tmp_path):
+    """M43: same id, changed text - the old row is tombstoned and the new one appended."""
     index = HybridIndex(mini_store)
     index.search("attendance", tenant_id="campus", k=1)
+    built = index.view("campus")
+    chunks = list(built._chunks)
     _add(mini_store, tmp_path, "attendance-policy.md", REVISED_ATTENDANCE,
          doc_id="attendance-policy")
-    assert index.refresh("campus") == "rebuild"
+    assert index.refresh("campus") == "reingest"
+    # the swap rule holds here too: the view a request already holds is untouched
+    assert index.view("campus") is not built
+    assert built._chunks == chunks
+    grown = index.view("campus")
+    assert len(grown._chunks) > len(chunks)
+    assert grown._chunks[: len(chunks)] == chunks  # the old rows kept their slots
+    # only the rows whose text changed are tombstoned; the untouched chunks stay live
+    assert grown._removed
+    assert len(grown._removed) < len(chunks)
     hits = index.search("attendance every course", tenant_id="campus", k=1)
     assert "eighty percent" in hits[0].text
+    # the old text is never scored: it survives only as a tombstoned row
+    all_hits = index.search("attendance every course", tenant_id="campus", k=10)
+    assert all("seventy-five percent" not in passage.text for passage in all_hits)
+    # and the patched view orders like a fresh build on this corpus, as the prune does
+    fresh = HybridIndex(mini_store).search("attendance every course", tenant_id="campus", k=5)
+    assert [passage.chunk_id for passage in all_hits[:5]] == [
+        passage.chunk_id for passage in fresh
+    ]
 
 
 def test_a_closed_revision_window_is_applied_without_a_rebuild(mini_store, tmp_path):

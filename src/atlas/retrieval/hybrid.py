@@ -54,10 +54,10 @@ class HybridIndex:
         "extend" appends chunks that were not there before. "revise" applies a closed revision
         window (the chunk keeps its text and id, only `valid_to` moves) and any new revision
         beside it. "prune" applies a deletion: the chunks keep their slots and postings and the
-        index stops ranking them. "rebuild" is returned only when a chunk changed its text
-        under the same id, because a posting list and a vector row would both have to be
-        rewritten. "none" means the tenant's corpus version has not moved, and "missing"
-        means no view was built yet.
+        index stops ranking them. "reingest" applies a chunk whose text changed under the same
+        id (a re-ingest at an unchanged effective date): its old row is tombstoned and the new
+        text is appended beside it (M43). "none" means the tenant's corpus version has not
+        moved, and "missing" means no view was built yet.
 
         The check is one row read (M30). The view is looked up first, so a tenant nobody has
         asked about costs nothing at all. `shared` (M40, L23) grows the vector rows as blocks
@@ -79,17 +79,17 @@ class HybridIndex:
         present = {chunk.chunk_id for chunk in chunks}
         new = [chunk for chunk in chunks if chunk.chunk_id not in held]
         rewritten = []
+        reingested = []
         for chunk in chunks:
             position = held.get(chunk.chunk_id)
             if position is None:
                 continue
             current = view._chunks[position]
             if current.text != chunk.text:
-                # M39: the one change no copy can patch - the postings and the vector row
-                # would both have to be rewritten, so this still rebuilds
-                self.invalidate(tenant_id)
-                self._view(tenant_id)
-                return "rebuild"
+                # M43: same id, changed text. The old row is tombstoned and the new text
+                # is appended beside it, so nothing is renumbered and no vector is rewritten
+                reingested.append(chunk)
+                continue
             if (current.valid_from, current.valid_to) != (
                 chunk.valid_from,
                 chunk.valid_to,
@@ -100,9 +100,16 @@ class HybridIndex:
         # structure nothing writes to, and the next request finds the new one. M39 uses the
         # same swap for a closed window and for a deletion.
         self._views[tenant_id] = grown_view(
-            view, new, rewritten=rewritten, removed=removed, shared=shared
+            view,
+            new,
+            rewritten=rewritten,
+            removed=removed,
+            reingested=reingested,
+            shared=shared,
         )
         self._versions[tenant_id] = version
+        if reingested:
+            return "reingest"
         if rewritten or removed:
             return "revise" if new or rewritten else "prune"
         return "extend"

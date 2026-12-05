@@ -3,7 +3,8 @@
 Two numbers per level that must never be added together: what the first query costs (the view
 build, paid once) and what a warm query costs (retrieval, paid every time). Then the numbers
 this phase exists for: what a write costs when the view is patched instead of rebuilt - an
-append, a closed revision window and a deletion (M39).
+append, a closed revision window, a deletion (M39) and a re-ingest at an unchanged effective
+date (M43).
 
 The real corpus is 18 documents / 34 chunks, so the 1k and 10k levels are **synthetic**:
 deterministic generated policy text over a 300-word vocabulary, because NFR-03 is a claim
@@ -176,6 +177,45 @@ def measure(target: int, folder: Path) -> dict:
         score_gap = max(
             (abs(pruned[chunk_id] - fresh[chunk_id]) for chunk_id in shared), default=0.0
         )
+
+        # M43: the last write that used to rebuild - a re-ingest at an unchanged effective
+        # date. The revision above closed on REVISION_DATE, so this re-ingests the same date
+        # with different text: every chunk id stays and its text changes. It runs after the
+        # prune comparison, so neither reading is taken on a view the other one changed.
+        again_source = document_path(target, folder, doc_ids[0]).read_text(encoding="utf-8")
+        again_path = folder / f"{doc_ids[0]}@same-date.md"
+        again_path.write_text(
+            again_source
+            + "\n## Second revision\n\nThis text is re-ingested at the same effective "
+            "date, so the chunk ids stay and the text changes.\n",
+            encoding="utf-8",
+        )
+        started = time.perf_counter()
+        reingest_chunks = store.upsert_document(
+            tenant_id=TENANT,
+            path=again_path,
+            effective=REVISION_DATE,
+            doc_id=doc_ids[0],
+        )
+        reingest_ingest_s = time.perf_counter() - started
+        reingest_mode, reingest_ms = timed_refresh(prune_source)
+        after_reingest = store.stats(tenant_id=TENANT)["chunks"]
+        reingested = {
+            passage.chunk_id: passage.score
+            for passage in prune_source.search(query, tenant_id=TENANT, k=5)
+        }
+        fresh_after_reingest = {
+            passage.chunk_id: passage.score
+            for passage in HybridIndex(store).search(query, tenant_id=TENANT, k=5)
+        }
+        reingest_shared = set(reingested) & set(fresh_after_reingest)
+        reingest_gap = max(
+            (
+                abs(reingested[chunk_id] - fresh_after_reingest[chunk_id])
+                for chunk_id in reingest_shared
+            ),
+            default=0.0,
+        )
     finally:
         store.close()
     return {
@@ -207,6 +247,15 @@ def measure(target: int, folder: Path) -> dict:
         "delete_matches_fresh": list(pruned) == list(fresh),
         "delete_same_set": set(pruned) == set(fresh),
         "delete_max_score_gap": round(score_gap, 12),
+        "reingest_doc": doc_ids[0],
+        "reingest_chunks": reingest_chunks,
+        "reingest_ingest_s": round(reingest_ingest_s, 3),
+        "reingest_ms": round(reingest_ms, 2),
+        "reingest_mode": reingest_mode,
+        "chunks_after_reingest": after_reingest,
+        "reingest_matches_fresh": list(reingested) == list(fresh_after_reingest),
+        "reingest_same_set": set(reingested) == set(fresh_after_reingest),
+        "reingest_max_score_gap": round(reingest_gap, 12),
     }
 
 
@@ -219,19 +268,20 @@ def render(rows: list[dict], payload: dict, stem: str = "scale") -> list[str]:
     grown = sorted({row["grow_chunks"] for row in rows})
     grown_range = str(grown[0]) if len(grown) == 1 else f"{grown[0]}-{grown[-1]}"
     lines = [
-        "# Cold start, query cost and write cost at 34 / 1k / 10k chunks (M26/M39, NFR-03)",
+        "# Cold start, query cost and write cost at 34 / 1k / 10k chunks (M26/M39/M43, NFR-03)",
         "",
         f"Command: `{command}` · commit `{payload['provenance']['commit']}` · "
         f"platform: {payload['provenance']['platform']}",
         "",
         "| chunks | documents | ingest s | cold start ms | warm p50 ms | warm p95 ms "
-        "| rebuild ms | append ms | revise ms | delete ms |",
+        "| rebuild ms | append ms | revise ms | delete ms | reingest ms |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
     lines += [
         f"| {row['chunks']} | {row['documents']} | {row['ingest_s']:.2f} | {row['cold_ms']:.2f} "
         f"| {row['warm_p50']:.2f} | {row['warm_p95']:.2f} | {row['rebuild_ms']:.2f} "
-        f"| {row['incremental_ms']:.2f} | {row['revise_ms']:.2f} | {row['delete_ms']:.2f} |"
+        f"| {row['incremental_ms']:.2f} | {row['revise_ms']:.2f} | {row['delete_ms']:.2f} "
+        f"| {row['reingest_ms']:.2f} |"
         for row in rows
     ]
     lines += [
@@ -254,6 +304,9 @@ def render(rows: list[dict], payload: dict, stem: str = "scale") -> list[str]:
         "- **delete ms** — `Store.delete_document` for one document, then `refresh()`, "
         "which returns `prune`: the chunks keep their slots, postings and vector rows, and "
         "only the live set and BM25's idf move.",
+        "- **reingest ms** — the same effective date re-ingested with changed text, then "
+        "`refresh()`, which returns `reingest`: the old rows are tombstoned and the new "
+        "text is appended beside them, so no posting list and no vector row is rewritten.",
         "",
         "## Interpretation",
         "",
@@ -288,6 +341,14 @@ def render(rows: list[dict], payload: dict, stem: str = "scale") -> list[str]:
         "and vector rows, the index's live set stops ranking them, and BM25's idf is recomputed "
         "over the vocabulary. Reclaiming those rows is compaction, i.e. the rebuild beside it, "
         "and is not attempted here.",
+        f"- A **re-ingest at an unchanged effective date** costs "
+        f"**{last['reingest_ms']:.0f} ms** at {last['chunks']} chunks "
+        f"({last['rebuild_ms'] / max(last['reingest_ms'], 0.01):.1f}x under the rebuild). The "
+        f"{last['reingest_chunks']} chunks of `{last['reingest_doc']}` keep their ids and "
+        "change their text, so the old rows are tombstoned and the new text is appended "
+        "beside them: neither a posting list nor a vector row is rewritten, and BM25 forgets "
+        "the old document frequencies and adds the new ones in one sweep. The replaced rows "
+        "keep their memory until compaction, like a deletion's.",
         f"- A tombstoned slot is filtered before it is scored, and a prune's BM25 half is "
         "exact: the live document count and every document frequency drop with the deleted "
         "chunks. The dense rows keep the idf they were embedded with (L21), so the top 5 a "
@@ -306,10 +367,12 @@ def render(rows: list[dict], payload: dict, stem: str = "scale") -> list[str]:
         "tokenising and scoring cost, meaningless for answer quality. Quality claims stay on "
         "the frozen sets.",
         "",
-        "- What still rebuilds is a re-ingest at an unchanged effective date: the chunk id "
-        "stays and its text changes, so the posting lists and the vector rows would both have "
-        "to be rewritten. A deletion also keeps its memory until the next rebuild, which is "
-        "what a tombstone trades for the time above.",
+        "- No write falls back to the rebuild beside it any more: an append, a closed "
+        "revision window, a deletion and a re-ingest at an unchanged effective date all "
+        "patch. What still costs the rebuild is `invalidate()` itself, which is how this "
+        "column is measured rather than a path a write takes. A deletion and a re-ingest both "
+        "leave their replaced rows in memory until the next rebuild, which is the trade a "
+        "tombstone makes for the time above.",
         "",
         "- Every ratio above is against the rebuild measured beside it in this run. The M26 "
         "report measured **11,311 ms** for the same rebuild at 10k chunks "
@@ -357,7 +420,8 @@ def main(argv: list[str] | None = None) -> int:
             f"{row['warm_p50']:.2f} ms · rebuild {row['rebuild_ms']:.0f} ms · append "
             f"{row['incremental_ms']:.1f} ms ({row['refresh_mode']}) · revise "
             f"{row['revise_ms']:.1f} ms ({row['revise_mode']}) · delete "
-            f"{row['delete_ms']:.1f} ms ({row['delete_mode']})"
+            f"{row['delete_ms']:.1f} ms ({row['delete_mode']}) · reingest "
+            f"{row['reingest_ms']:.1f} ms ({row['reingest_mode']})"
         )
     print(f"written: results/{args.out}.md, results/{args.out}.json")
     return 0

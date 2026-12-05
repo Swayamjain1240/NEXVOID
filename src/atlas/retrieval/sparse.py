@@ -94,6 +94,44 @@ class BM25Index:
         }
         return pruned
 
+    @classmethod
+    def reingested(
+        cls, previous: BM25Index, removed_texts: list[str], new_texts: list[str]
+    ) -> BM25Index:
+        """A new index with `removed_texts` forgotten and `new_texts` appended (M43).
+
+        This is `pruned` and `grown` in one step, because a re-ingest at an unchanged
+        effective date does both: the chunk id stays and its text changes, so the old row
+        is tombstoned and a new row is appended in its place. The postings of the removed
+        text stay, exactly as a deletion's do, and the appended rows get their own slots;
+        what moves is every document frequency (down for the removed chunks, up for the
+        new ones), the corpus size and the mean length. That is O(removed tokens + new
+        tokens) plus the same O(vocabulary) idf sweep an append pays, not O(corpus).
+        """
+        token_docs = [tokenize(text) for text in new_texts]
+        reingested = cls.__new__(cls)
+        reingested._settings = previous._settings
+        start = len(previous._doc_len)
+        reingested._doc_len = previous._doc_len + [len(tokens) for tokens in token_docs]
+        postings = dict(previous._postings)
+        for offset, tokens in enumerate(token_docs):
+            for term, tf in _term_counts(tokens).items():
+                postings[term] = postings.get(term, []) + [(start + offset, tf)]
+        reingested._postings = postings
+        removed_docs = [tokenize(text) for text in removed_texts]
+        frequencies = {term: len(rows) for term, rows in postings.items()}
+        for tokens in removed_docs:
+            for term in _term_counts(tokens):
+                frequencies[term] = frequencies.get(term, 0) - 1
+        live = len(previous._doc_len) + len(token_docs) - len(removed_docs)
+        length = sum(reingested._doc_len) - sum(len(tokens) for tokens in removed_docs)
+        reingested._avgdl = (length / live) if live > 0 else 0.0
+        reingested.idf = {
+            term: math.log((live + 1) / (count + 0.5))
+            for term, count in frequencies.items()
+        }
+        return reingested
+
     def search(
         self, query_terms: list[str], *, k: int, allowed: frozenset[int] | None = None
     ) -> list[tuple[int, float]]:
