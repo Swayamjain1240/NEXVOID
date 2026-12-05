@@ -17,7 +17,17 @@ off-topic questions that the trained encoder refuses, so demo the trained one. W
 `401 AUTH_REQUIRED`; with `ATLAS_API_TOKENS="tok=campus"` the token reads only the tenant it
 names, and another `X-Tenant` is `403 TENANT_FORBIDDEN`. On the make side: `make setup && make
  ingest && make serve`, and a consistent copy of the database is `make backup`, and `make restore FROM=data/backups/<copy>.db`
-puts one back (it replaces `data/atlas.db`, which is why it needs `--force`)
+puts one back (it replaces `data/atlas.db`, which is why it needs `--force`).
+A document is withdrawn beside it, without Python and without a rebuild:
+
+```bash
+python -m atlas.cli --db data/atlas.db delete --tenant campus --doc <doc-id>
+```
+
+M39: that is the tombstone the bench prices at **215 ms** at 10k chunks against a
+**12,452 ms** rebuild, both `--tenant` and `--doc` are required, and a second run
+prints `nothing deleted` and exits 0 because the store method is idempotent. Ingest stays
+a CLI act (ADR-0012): there is no HTTP delete (L6; the API is read-only).
 (FR-28; on Unix set `VENV_PY=.venv/bin/python`, on Windows it is
 `.venv/Scripts/python.exe`).
 
@@ -75,6 +85,7 @@ repository is not reproducible, this receipt is the answer.
 | exact cache: 90.0% hits on a repeat mix, 1.64 ms vs 2.39 ms, tenant and date probes | `results/cache.md` |
 | incremental growth: 34 / 1k / 10k chunks, cold start 47.8 ms → 12.9 s, append 27 / 84 / 575 ms — 19.7× cheaper than the rebuild beside it | `results/scale.md` |
 | incremental revise and delete: 34 / 1k / 10k chunks, revise 13 / 20 / 344 ms and delete 3 / 14 / 215 ms — 36.2× and 58.0× under the rebuild beside them, and the pruned view's top 5 matches a fresh build's at 1k and 10k | `results/scale-m39.md` |
+| vector rows shared instead of copied at 10,050 chunks: a grow holds **0.0 MB against 39.5 MB** (the 39.3 MB matrix) over ten grows, at a grow cost of 427.4 ms against 438.5 ms, and the request p95 moves **-1.43 ms** inside a 69.72 ms within-arm floor — the memory is a reading, the request path is only bounded | `results/copy-rows.md` |
 | Determinism: the eval command run twice, 0 differences (NFR-15) | `results/determinism.md` |
 
 ### Capacity knobs (M23/M24)
@@ -168,7 +179,6 @@ remainder can be priced instead of inferred from the limitations register.
 |---|---|---|---|
 | Generative synthesis behind a source-verification gate (one paragraph, refusal preserved) | L1: FR-17 refusal accuracy 0.3667 on v5's 30 unseen-topic questions, which needs entailment the extractive design does not have. Also L4, and §4 item 3 | 12 h | `docs/09` §4 "LLM + verifier 12 h" |
 | Deployment: TLS, a proxy and a host | L14: no TLS or proxy in the measured path, and the API is not deployed. The identity and backup halves of this item shipped in M35 (`ATLAS_API_TOKENS`, `results/tenancy.md`) and M36 (`atlas backup --keep`), but a restore is manual and nothing schedules the copy (L9) | 8 h minus the shipped half | `docs/09` §4 "ops 8 h" |
-| A copy that shares the vector rows instead of `np.vstack` | L23: the follow-up, conditional on the copy showing in a p95 — the nine M32 arms did not show it — and now priced: 39.5 MB held for one grow at 10k chunks, 8% of the process | not scheduled | — |
 
 One item has left this table since it was written: prompt-injection defence (NFR-10) was listed as
 "nothing in `results/` measures it yet", which was already stale - `python -m eval.safety` blocks
@@ -185,6 +195,16 @@ The reranker row has left too, and it was measured rather than declared: fitting
 questions instead of 14 moves nothing - every learned variant ties the blend at **0.9545** against
 dense-only **1.0000** on the same 22 held-out questions (`results/rerank-large.md`), so labels were
 not the missing lever and the 8 h this row carried is spent as a negative result.
+
+The vector-row copy row has left too, and it was measured rather than scheduled: `SharedRows`
+keeps the rows as blocks and `refresh(shared=True)` appends one, so at **10,050 chunks** a grow
+holds **0.0 MB against 39.5 MB** for the copy - the 39.3 MB matrix - over ten grows, and the
+grow itself costs 427.4 ms against 438.5 ms (`results/copy-rows.md`, M40). What does not
+resolve is the request path: p95 reads 44.22 ms after a shared grow against 45.65 ms after a
+copied one, a **-1.43 ms** difference inside a **69.72 ms** within-arm floor, so the 39.5 MB
+is a reading and the tail is only bounded. The default stays the copy, because every committed
+latency report belongs to the code that takes it and no load report has run against a shared
+grow.
 
 The incremental revise/delete row has left too, and it was measured rather than scheduled: a
 revised document costs **344 ms** and a deletion **215 ms** at 10,053 chunks against the

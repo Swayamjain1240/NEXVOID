@@ -258,6 +258,8 @@ A write that is not an append no longer rebuilds either (M39). A **revised docum
 
 The copy's memory is measured beside its time. Holding two views while a grow is in flight costs **39.5 MB at 10k chunks** — the vector matrix itself, **8% of the process**, held for the grow's 510 ms median and released inside the same round — and the resident set moved 494.2 -> 520.8 MB over ten rounds and 150 new chunks, so nothing accumulates per grow. Full report: `results/memory.md`.
 
+That copy is optional and priced (M40). `refresh(shared=True)` keeps the vector rows as blocks shared with the view the grow came from, so at 10,050 chunks a grow holds **0.0 MB against 39.5 MB** over ten grows — the 39.3 MB matrix — and the grow costs 427.4 ms against 438.5 ms; a shared view is then scored in eleven dots instead of one matrix product. Its cost on the request path is only **bounded**, not measured: p95 reads 44.22 ms after a shared grow against 45.65 ms after a copied one, a -1.43 ms difference inside a 69.72 ms within-arm floor. It stays off by default, because every committed latency report belongs to the code that takes the copy. The p95 is read on 200-query windows after a first run's 40 could not resolve one. Full report: `results/copy-rows.md`.
+
 ---
 
 ## Evaluation Methodology
