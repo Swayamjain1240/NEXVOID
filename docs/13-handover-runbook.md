@@ -85,7 +85,7 @@ repository is not reproducible, this receipt is the answer.
 | worker processes: 1/2/4 behind one port, p95 24.96 → 5.10 ms, 378 → 587 rps | `results/workers.md` |
 | exact cache: 90.0% hits on a repeat mix, 1.64 ms vs 2.39 ms, tenant and date probes | `results/cache.md` |
 | incremental growth: 34 / 1k / 10k chunks, cold start 47.8 ms → 12.9 s, append 27 / 84 / 575 ms — 19.7× cheaper than the rebuild beside it | `results/scale.md` |
-| incremental revise and delete: 34 / 1k / 10k chunks, revise 13 / 20 / 344 ms and delete 3 / 14 / 215 ms — 36.2× and 58.0× under the rebuild beside them, and the pruned view's top 5 matches a fresh build's at 1k and 10k | `results/scale-m39.md` |
+| incremental revise, delete and re-ingest: 34 / 1k / 10k chunks, revise 13 / 20 / 344 ms, delete 3 / 14 / 215 ms and re-ingest 4 / 19 / 242 ms — 36.2×, 58.0× and 78.8× under the rebuild measured beside each, and the pruned and re-ingested views' top 5 match a fresh build's at 1k and 10k | `results/scale-m39.md`, `results/scale-m43.md` |
 | vector rows shared instead of copied at 10,050 chunks: a grow holds **0.0 MB against 39.5 MB** (the 39.3 MB matrix) over ten grows, at a grow cost of 332.2 ms against 344.5 ms, and the request p95 moves **-0.73 ms** inside a **0.84 ms** floor on ten paired differences — the memory is a reading, the request path is only bounded; on the request path itself (M42) `ATLAS_SHARED_REFRESH` is read at boot, so two rounds swap the arms between two servers and the crossover gives a grow cost of **-0.05 ms inside a 0.05 ms floor** (p95 22.24 vs 22.30 ms, ~58,000 paired requests per round, 0 failures) | `results/copy-rows-paired.md`, `results/load-rows.md` |
 | Determinism: the eval command run twice, 0 differences (NFR-15) | `results/determinism.md` |
 
@@ -213,8 +213,10 @@ The incremental revise/delete row has left too, and it was measured rather than 
 revised document costs **344 ms** and a deletion **215 ms** at 10,053 chunks against the
 **12,452 ms** rebuild measured beside them in the same run (36.2× and 58.0×,
 `results/scale-m39.md`), and the pruned view's top 5 matches a fresh build's at 1k and 10k.
-What is left of that row is a re-ingest at an unchanged effective date, which still
-rebuilds, and the rows a tombstone holds until the next rebuild — both on L21.
+The re-ingest at an unchanged effective date was patched too (M43): **242 ms** against
+the **19,103 ms** rebuild measured beside it in the same run (78.8×,
+`results/scale-m43.md`). What is left of that row is the rows a tombstone or a re-ingest
+holds until the next rebuild (compaction) and the baked-in idf, both on L21.
 
 The two remaining sourced stage-2 items total **20 h**: 10-12 focused sessions, or roughly three part-time
 weeks at the 3-4 h/day rate in `docs/09` §6, with the reranker retry and the two conditional items
