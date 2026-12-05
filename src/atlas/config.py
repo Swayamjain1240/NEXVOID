@@ -161,6 +161,12 @@ class Settings:
     # is measured in `results/cache.md`.
     cache_size: int = field(default_factory=lambda: _env_number("ATLAS_CACHE_SIZE", 256, int))
 
+    # M42: the shared grow on the request path. A serving process cannot hold both arms -
+    # this switch is fixed at boot - so `results/load-rows.md` swaps it between two rounds
+    # and cancels the process offset in the crossover. The default stays the copy, because
+    # every committed latency report belongs to the code that takes it (`results/copy-rows*.md`).
+    shared_refresh: bool = os.environ.get("ATLAS_SHARED_REFRESH", "") == "1"
+
     # M26: how often a serving process asks the store whether another process ingested
     # something. One cheap query per interval per tenant; 0 disables the check, which is how
     # the tests that want a frozen view run it.

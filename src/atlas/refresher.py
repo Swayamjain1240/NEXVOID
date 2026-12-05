@@ -13,6 +13,11 @@ path had. What changes is who waits.
 A thread that fails stops rather than spinning: the usual cause is the store being closed under
 it at teardown, and a loop retrying that would either spin or hide a real error. The failure is
 kept in `errors` so `/v1/metrics` can show a tenant that stopped being checked.
+
+M42: the check is also the only place a serving process grows, so it carries the
+`shared_refresh` switch. The default stays the copy: a server holding both arms is not a
+thing, and `results/load-rows.md` measures the shared grow under load by swapping this
+switch between two servers in two rounds.
 """
 
 from __future__ import annotations
@@ -33,6 +38,9 @@ class Reloaders:
     def __init__(self, index, settings: Settings) -> None:
         self._index = index
         self._interval = max(settings.reload_ms, 1.0) / 1000.0
+        # M42: the one switch a serving process flips, so the shared grow is demonstrated
+        # under load instead of only in a bench iteration (default: the copy).
+        self._shared = settings.shared_refresh
         self._lock = threading.Lock()
         self._threads: dict[str, threading.Thread] = {}
         self._stop = threading.Event()
@@ -100,7 +108,7 @@ class Reloaders:
         while not self._stop.wait(self._interval):
             started = time.perf_counter()
             try:
-                outcome = self._index.refresh(tenant_id)
+                outcome = self._index.refresh(tenant_id, shared=self._shared)
             except Exception as error:  # the store closed under us, or a broken view
                 with self._lock:
                     self.errors[tenant_id] = f"{type(error).__name__}: {error}"

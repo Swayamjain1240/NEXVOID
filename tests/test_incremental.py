@@ -18,6 +18,7 @@ import urllib.request
 
 from atlas import cli
 from atlas.config import SETTINGS
+from atlas.refresher import Reloaders
 from atlas.retrieval import HybridIndex
 from atlas.retrieval.grow import grown_view
 from atlas.server import ServerState, make_server
@@ -211,6 +212,36 @@ def test_a_copied_grow_after_a_shared_one_still_makes_one_matrix(mini_store, tmp
     assert grown._matrix.shape[0] == len(grown._chunks)
     hits = index.search("examination malpractice", tenant_id="campus", k=3)
     assert hits and hits[0].doc_id == "exam-rules"
+
+
+class _Recorder:
+    """Stands in for the index: records what a check asked the growth to do."""
+
+    def __init__(self) -> None:
+        self.seen: list[bool] = []
+
+    def refresh(self, tenant_id: str, *, shared: bool = False) -> str:
+        self.seen.append(shared)
+        return "none"
+
+
+def test_the_shared_grow_is_opt_in_and_the_checker_asks_for_it():
+    """M42: the default is the copy, and the one switch flips it inside the serving process."""
+    assert SETTINGS.shared_refresh is False
+    assert dataclasses.replace(SETTINGS, shared_refresh=True).shared_refresh is True
+    for shared, expected in ((True, True), (False, False)):
+        recorder = _Recorder()
+        settings = dataclasses.replace(SETTINGS, reload_ms=1.0, shared_refresh=shared)
+        reloaders = Reloaders(recorder, settings)
+        try:
+            assert reloaders.touch("campus") is True
+            deadline = time.monotonic() + 2.0
+            while not recorder.seen:
+                assert time.monotonic() < deadline, "the checker did not run in 2 s"
+                time.sleep(0.005)
+        finally:
+            reloaders.stop()
+        assert recorder.seen and recorder.seen[0] is expected
 
 
 def test_refresh_is_a_no_op_when_nothing_was_ingested(mini_store):
