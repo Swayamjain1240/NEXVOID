@@ -127,6 +127,30 @@ class Store:
         self._conn.commit()
         return len(chunks)
 
+    def delete_document(self, *, tenant_id: str, doc_id: str) -> int:
+        """Remove one document and every revision of it; returns the chunks deleted (M39).
+
+        The chunks go first and the `documents` row last, because the corpus-version trigger
+        lives on that row: the counter then moves inside the same transaction that removed the
+        chunks a reader could still see, rather than one statement before or after it. A
+        document that is not there deletes nothing and returns 0, which is what makes a
+        repeated delete idempotent instead of an error.
+
+        This is a physical delete: the view that serves it is the part that tombstones, so an
+        old process holding the document keeps answering from it until its next check.
+        """
+        if not tenant_id:
+            raise TenantError("empty tenant_id")
+        removed = self._conn.execute(
+            "DELETE FROM chunks WHERE tenant_id = ? AND doc_id = ?", (tenant_id, doc_id)
+        ).rowcount
+        self._conn.execute(
+            "DELETE FROM documents WHERE tenant_id = ? AND doc_id = ?",
+            (tenant_id, doc_id),
+        )
+        self._conn.commit()
+        return removed
+
     def _close_open(self, *, tenant_id: str, doc_id: str, start: str) -> None:
         """End the version that was open before `start`; refuse a back-dated ingest."""
         rows = self._conn.execute(

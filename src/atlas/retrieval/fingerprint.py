@@ -15,12 +15,21 @@ import hashlib
 from ..store import StoredChunk
 
 
-def corpus_fingerprint(chunks: list[StoredChunk]) -> str:
-    """Stable 16-hex-digit hash over one tenant's chunk ids, windows and text."""
+def corpus_fingerprint(
+    chunks: list[StoredChunk], removed: frozenset[int] = frozenset()
+) -> str:
+    """Stable 16-hex-digit hash over one tenant's chunk ids, windows, text and tombstones.
+
+    M39: a deletion removes no row from the view, so it would leave this key unchanged and a
+    cached answer computed before the delete would keep being served after it. The tombstoned
+    indices go into the hash for that reason alone; with none, the digest is the one M25 had.
+    """
     digest = hashlib.blake2b(digest_size=16)
     for chunk in chunks:
         digest.update(
             f"{chunk.chunk_id}\0{chunk.valid_from}\0{chunk.valid_to}\0".encode()
         )
         digest.update(chunk.text.encode("utf-8"))
+    if removed:
+        digest.update(f"@removed:{','.join(str(idx) for idx in sorted(removed))}".encode())
     return digest.hexdigest()[:16]

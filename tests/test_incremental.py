@@ -1,8 +1,10 @@
-"""M26: growing a view without rebuilding it, and the cases that must rebuild.
+"""M26/M39: growing, revising and pruning a view without rebuilding it.
 
 The interesting failures are not "did the new chunk arrive" but "did the old ones survive":
-a changed document or a closed revision window cannot be patched into a posting list, and a
-view that appends anyway would answer with text the store no longer holds.
+a chunk whose text changed under the same id cannot be patched into a posting list, and a view
+that appends anyway would answer with text the store no longer holds. M39 patches what can be
+patched - a closed revision window and a deletion - and the tests below hold it to the same
+standard: the old rows are still there, and a tombstoned slot is never scored.
 """
 
 from __future__ import annotations
@@ -99,14 +101,48 @@ def test_a_changed_document_rebuilds(mini_store, tmp_path):
     assert "eighty percent" in hits[0].text
 
 
-def test_a_closed_revision_window_rebuilds(mini_store, tmp_path):
+def test_a_closed_revision_window_is_applied_without_a_rebuild(mini_store, tmp_path):
+    """M39: a window is a tuple, not a posting list, so the closed revision stays indexed."""
     index = HybridIndex(mini_store)
     index.search("attendance", tenant_id="campus", k=1)
     built = index.view("campus")
+    chunks = len(built._chunks)
     _add(mini_store, tmp_path, "attendance-policy@2025-01-01.md", REVISED_ATTENDANCE,
          effective="2025-01-01", doc_id="attendance-policy")
-    assert index.refresh("campus") == "rebuild"
+    assert index.refresh("campus") == "revise"
+    # a swap, and the old rows are still in the new view: nothing was dropped to patch it
     assert index.view("campus") is not built
+    assert len(built._chunks) == chunks
+    # both revisions answer as of their own date, which is the point of keeping the old rows
+    new = index.search("attendance every course", tenant_id="campus", k=1, as_of="2025-01-01")
+    assert "eighty percent" in new[0].text
+    old = index.search("attendance every course", tenant_id="campus", k=1, as_of="2024-06-01")
+    assert "seventy-five percent" in old[0].text
+
+
+def test_a_deleted_document_is_pruned_without_a_rebuild(mini_store):
+    """M39: a deletion is a tombstone plus an idf sweep, and it ranks like a fresh build."""
+    index = HybridIndex(mini_store)
+    index.search("grading", tenant_id="campus", k=3)
+    built = index.view("campus")
+    chunks = len(built._chunks)
+    assert mini_store.delete_document(tenant_id="campus", doc_id="grading-system") > 0
+    assert index.refresh("campus") == "prune"
+    assert index.view("campus") is not built
+    # the slot survives and no answer may cite it - but the view a request already held still
+    # has its rows, which is why the delete is a tombstone and not an edit under a reader
+    assert len(index.view("campus")._chunks) == chunks
+    assert all(p.chunk_id for p in index.view("campus")._chunks)  # slots, not hole markers
+    hits = index.search("grade points", tenant_id="campus", k=5)
+    assert all(passage.doc_id != "grading-system" for passage in hits)
+    held_hits = built.search("grade points", k=5, mode="hybrid")
+    assert any(passage.doc_id == "grading-system" for passage in held_hits)
+    # a tombstoned slot is never scored, so the pruned view orders like a build that never
+    # held the document at all
+    query = "attendance for every course"
+    pruned = index.search(query, tenant_id="campus", k=5)
+    fresh = HybridIndex(mini_store).search(query, tenant_id="campus", k=5)
+    assert [passage.chunk_id for passage in pruned] == [passage.chunk_id for passage in fresh]
 
 
 def test_refresh_is_a_no_op_when_nothing_was_ingested(mini_store):

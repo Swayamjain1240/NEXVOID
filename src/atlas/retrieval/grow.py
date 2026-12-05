@@ -1,4 +1,4 @@
-"""Copy-on-write growth for a tenant view (M26, M32).
+"""Copy-on-write growth, revision and deletion for a tenant view (M26, M32, M39).
 
 `TenantView.__init__` builds BM25, the vector matrix, the token caches and the ranker features
 from every chunk. When a document is ingested only the new chunks are new, so this module reuses
@@ -13,11 +13,19 @@ the new one. Only the containers an append touches are copied - the vector rows 
 `np.vstack`, which already produces a new array, and the posting lists of terms no new chunk uses
 are shared rather than copied.
 
-The limit is stated rather than hidden. Existing vectors keep the idf they were built with,
-because hashed TF-IDF bakes corpus idf into the row, and appending a document moves every idf a
-little. `results/scale.md` measures whether that changes a ranking, and L21 records the gap.
-Removal or a revision window change is not patched here at all - `HybridIndex.refresh` rebuilds
-in that case, because a window is not something a posting list can forget.
+M39 patches the two changes that used to fall back to a rebuild. A **closed revision window**
+is the same chunks with a new `valid_to`, so the row is replaced in place and the chunk is not
+re-tokenised or re-embedded; the revision itself is an append beside it. A **deletion** is a
+tombstone: the chunk's slot and its postings stay, the index keeps a live set that never ranks
+them, and BM25's document frequencies are decremented by the removed chunks - O(removed tokens)
+plus the O(vocabulary) idf recomputation an append already pays. Reclaiming a tombstone's rows
+is compaction, i.e. a rebuild, and is not done here.
+
+What is still not patched is a chunk whose *text* changed under the same id (a re-ingest at an
+unchanged effective date): a posting list and a vector row would both have to be rewritten, so
+`HybridIndex.refresh` rebuilds for it. The other limit is unchanged from M26: existing vectors
+keep the idf they were built with, because hashed TF-IDF bakes corpus idf into the row. L21
+records the gap and `results/scale.md` measures it.
 """
 
 from __future__ import annotations
@@ -37,27 +45,55 @@ from .view import TenantView
 from .windows import WindowMask
 
 
-def grown_view(view: TenantView, new_chunks: list[StoredChunk]) -> TenantView:
-    """The same view plus `new_chunks`, as a new object; `view` is left untouched (M32).
+def grown_view(
+    view: TenantView,
+    new_chunks: list[StoredChunk],
+    *,
+    rewritten: list[StoredChunk] = (),
+    removed: frozenset[str] = frozenset(),
+) -> TenantView:
+    """The same view plus `new_chunks`, with `rewritten` rows and `removed` ids applied (M39).
 
     A shallow copy carries the settings and anything this function does not replace; every
-    attribute that describes the corpus is replaced with a copy that includes the new chunks.
+    attribute that describes the corpus is replaced with a copy that includes the change. A
+    rewritten chunk must share its id and its text with the row it replaces - only the window
+    may differ - because neither a posting list nor a vector row is rebuilt here.
     """
     grown = copy.copy(view)
     start = len(view._chunks)
-    grown._chunks = view._chunks + list(new_chunks)
-    grown._index_of = dict(view._index_of)
+    chunks = list(view._chunks)
+    index_of = dict(view._index_of)
+    for chunk in rewritten:
+        position = index_of[chunk.chunk_id]
+        if view._chunks[position].text != chunk.text:
+            raise ValueError(f"{chunk.chunk_id!r} changed its text; that is a rebuild")
+        chunks[position] = chunk
+    chunks += list(new_chunks)
+    grown._chunks = chunks
     for offset, chunk in enumerate(new_chunks):
-        grown._index_of[chunk.chunk_id] = start + offset
+        index_of[chunk.chunk_id] = start + offset
+    grown._index_of = index_of
+    removed_positions = frozenset(view._index_of[chunk_id] for chunk_id in removed)
+    grown._removed = view._removed | removed_positions
 
     texts = [chunk.text for chunk in new_chunks]
     # the idf sweep lands on a new index, so a search running on `view` keeps a consistent
     # postings/idf pair - the in-place version could be read between clear() and update()
-    grown._sparse = BM25Index.grown(view._sparse, texts)
+    sparse = BM25Index.grown(view._sparse, texts) if new_chunks else view._sparse
+    if removed_positions:
+        # M39: the postings stay and the live set skips them; only idf has to move
+        sparse = BM25Index.pruned(
+            sparse, [view._chunks[idx].text for idx in sorted(removed_positions)]
+        )
+    grown._sparse = sparse
     grown._embedder = build_embedder(
-        view._settings.embedder_kind, grown._sparse.idf, settings=view._settings
+        view._settings.embedder_kind, sparse.idf, settings=view._settings
     )
-    grown._matrix = np.vstack([view._matrix, grown._embedder.embed(texts)])
+    grown._matrix = (
+        np.vstack([view._matrix, grown._embedder.embed(texts)])
+        if new_chunks
+        else view._matrix
+    )
 
     tokens, pairs = list(view._tokens), list(view._pairs)
     features = dict(view._features)
@@ -77,8 +113,13 @@ def grown_view(view: TenantView, new_chunks: list[StoredChunk]) -> TenantView:
     grown._reranker = build_reranker(grown._sparse.idf, settings=view._settings)
     grown._reranker.attach_features(features)
     # the cache key carries the corpus fingerprint, so growth must move it or an answer
-    # computed before the ingest would keep being served after it
-    grown.corpus_hash = corpus_fingerprint(grown._chunks)
+    # computed before the ingest would keep being served after it; a deletion removes no row,
+    # so the tombstones go into the key instead (M39)
+    grown.corpus_hash = corpus_fingerprint(grown._chunks, grown._removed)
+    # the live set is one set difference, built here because a query would pay it per request
+    live = view._live if view._live is not None else frozenset(range(start))
+    live = (live - removed_positions) | frozenset(range(start, start + len(new_chunks)))
+    grown._live = None if len(live) == len(chunks) else frozenset(live)
     # the date filter and the gate hold the same lists, so both are built over the new length;
     # that is O(chunks) over tuples, not the O(chunks) tokenisation this avoids
     grown.mask = WindowMask(grown._chunks, tokens)

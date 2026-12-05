@@ -1,8 +1,9 @@
-"""Cold start, query cost and ingest cost as the corpus grows (M26, NFR-03).
+"""Cold start, query cost and ingest cost as the corpus grows (M26/M39, NFR-03).
 
 Two numbers per level that must never be added together: what the first query costs (the view
-build, paid once) and what a warm query costs (retrieval, paid every time). Then the number
-this phase exists for: what an ingest costs when the view is extended instead of rebuilt.
+build, paid once) and what a warm query costs (retrieval, paid every time). Then the numbers
+this phase exists for: what a write costs when the view is patched instead of rebuilt - an
+append, a closed revision window and a deletion (M39).
 
 The real corpus is 18 documents / 34 chunks, so the 1k and 10k levels are **synthetic**:
 deterministic generated policy text over a 300-word vocabulary, because NFR-03 is a claim
@@ -34,6 +35,9 @@ from eval.run_eval import RESULTS, provenance  # noqa: E402
 
 TENANT = SETTINGS.default_tenant
 LEVELS = (34, 1000, 10000)
+CORPUS = Path(__file__).resolve().parents[1] / "corpus" / "campus"
+# M39: a revision is dated, because only a later effective date closes the open version
+REVISION_DATE = "2026-01-01"
 GROW_DOCS = 5  # the ingest the incremental path is measured on
 SECTIONS = 6
 WORDS_PER_SECTION = 55
@@ -72,6 +76,17 @@ def timed_search(index: HybridIndex, query: str) -> float:
     return (time.perf_counter() - started) * 1000.0
 
 
+def document_path(target: int, folder: Path, doc_id: str) -> Path:
+    """Where a document came from: the frozen corpus at 34 chunks, the folder above it."""
+    return (CORPUS if target == LEVELS[0] else folder) / f"{doc_id}.md"
+
+
+def timed_refresh(index: HybridIndex) -> tuple[str, float]:
+    started = time.perf_counter()
+    mode = index.refresh(TENANT)
+    return mode, (time.perf_counter() - started) * 1000.0
+
+
 def measure(target: int, folder: Path) -> dict:
     """One corpus size: ingest, cold start, warm queries, rebuild, and one incremental ingest."""
     db = folder / f"scale-{target}.db"
@@ -105,10 +120,36 @@ def measure(target: int, folder: Path) -> dict:
         rebuild_ms = (time.perf_counter() - started) * 1000.0 + timed_search(index, QUERIES[0])
 
         added, ingest_grow_s = grow(store, folder, documents, GROW_DOCS)
-        started = time.perf_counter()
-        mode = index.refresh(TENANT)
-        incremental_ms = (time.perf_counter() - started) * 1000.0
+        mode, incremental_ms = timed_refresh(index)
         after = store.stats(tenant_id=TENANT)["chunks"]
+
+        # M39: the two changes that used to rebuild, priced against the rebuild above. A
+        # revision is a dated re-ingest of an existing document, so it closes the open one.
+        doc_ids = sorted({chunk.doc_id for chunk in store.list_chunks(tenant_id=TENANT)})
+        started = time.perf_counter()
+        revise_chunks = store.upsert_document(
+            tenant_id=TENANT,
+            path=document_path(target, folder, doc_ids[0]),
+            effective=REVISION_DATE,
+        )
+        revise_ingest_s = time.perf_counter() - started
+        revise_mode, revise_ms = timed_refresh(index)
+        after_revise = store.stats(tenant_id=TENANT)["chunks"]
+
+        deleted_doc = doc_ids[-1]
+        started = time.perf_counter()
+        deleted_chunks = store.delete_document(tenant_id=TENANT, doc_id=deleted_doc)
+        delete_ingest_s = time.perf_counter() - started
+        delete_mode, delete_ms = timed_refresh(index)
+        after_delete = store.stats(tenant_id=TENANT)["chunks"]
+        # a tombstoned slot is never scored, so this asks the question the test asks on the
+        # mini corpus: does the pruned view order the way a build without the document does?
+        query = QUERIES[0]
+        pruned = [passage.chunk_id for passage in index.search(query, tenant_id=TENANT, k=5)]
+        fresh = [
+            passage.chunk_id
+            for passage in HybridIndex(store).search(query, tenant_id=TENANT, k=5)
+        ]
     finally:
         store.close()
     return {
@@ -125,6 +166,19 @@ def measure(target: int, folder: Path) -> dict:
         "incremental_ms": round(incremental_ms, 2),
         "refresh_mode": mode,
         "chunks_after": after,
+        "revise_doc": doc_ids[0],
+        "revise_chunks": revise_chunks,
+        "revise_ingest_s": round(revise_ingest_s, 3),
+        "revise_ms": round(revise_ms, 2),
+        "revise_mode": revise_mode,
+        "chunks_after_revise": after_revise,
+        "deleted_doc": deleted_doc,
+        "deleted_chunks": deleted_chunks,
+        "delete_ingest_s": round(delete_ingest_s, 3),
+        "delete_ms": round(delete_ms, 2),
+        "delete_mode": delete_mode,
+        "chunks_after_delete": after_delete,
+        "delete_matches_fresh": pruned == fresh,
     }
 
 
@@ -133,19 +187,19 @@ def render(rows: list[dict], payload: dict) -> list[str]:
     grown = sorted({row["grow_chunks"] for row in rows})
     grown_range = str(grown[0]) if len(grown) == 1 else f"{grown[0]}-{grown[-1]}"
     lines = [
-        "# Cold start, query cost and ingest cost at 34 / 1k / 10k chunks (M26, NFR-03)",
+        "# Cold start, query cost and write cost at 34 / 1k / 10k chunks (M26/M39, NFR-03)",
         "",
         f"Command: `python -m bench.scale` · commit `{payload['provenance']['commit']}` · "
         f"platform: {payload['provenance']['platform']}",
         "",
         "| chunks | documents | ingest s | cold start ms | warm p50 ms | warm p95 ms "
-        "| rebuild ms | incremental ingest ms |",
-        "|---|---|---|---|---|---|---|---|",
+        "| rebuild ms | append ms | revise ms | delete ms |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     lines += [
         f"| {row['chunks']} | {row['documents']} | {row['ingest_s']:.2f} | {row['cold_ms']:.2f} "
         f"| {row['warm_p50']:.2f} | {row['warm_p95']:.2f} | {row['rebuild_ms']:.2f} "
-        f"| {row['incremental_ms']:.2f} |"
+        f"| {row['incremental_ms']:.2f} | {row['revise_ms']:.2f} | {row['delete_ms']:.2f} |"
         for row in rows
     ]
     lines += [
@@ -159,9 +213,15 @@ def render(rows: list[dict], payload: dict) -> list[str]:
         "- **warm p50 / p95 ms** — 20 queries after that build. This is what a request pays.",
         "- **rebuild ms** — `invalidate()` then the next query, i.e. what an ingest used to cost "
         "when the only way to see a new document was to drop the view.",
-        "- **incremental ingest ms** — appending "
+        "- **append ms** — appending "
         f"{GROW_DOCS} documents ({grown_range} chunks) to a built view via `refresh()`, "
         "which extends instead of rebuilding.",
+        "- **revise ms** — a dated re-ingest of one existing document, so the open revision "
+        "is closed (`valid_to` moves, the text and the id stay) and a new revision is "
+        "appended beside it; `refresh()` returns `revise` and patches both.",
+        "- **delete ms** — `Store.delete_document` for one document, then `refresh()`, "
+        "which returns `prune`: the chunks keep their slots, postings and vector rows, and "
+        "only the live set and BM25's idf move.",
         "",
         "## Interpretation",
         "",
@@ -184,14 +244,29 @@ def render(rows: list[dict], payload: dict) -> list[str]:
         "the idf they were built with. `tests/test_incremental.py` asserts that this does not "
         "reorder a result on the mini corpus, and L21 records that it is an approximation "
         "rather than an exactness proof.",
+        f"- A **revised document** costs **{last['revise_ms']:.0f} ms** at {last['chunks']} "
+        f"chunks against the same **{last['rebuild_ms']:.0f} ms** rebuild "
+        f"({last['rebuild_ms'] / max(last['revise_ms'], 0.01):.1f}x). The old chunks keep their "
+        "text and their id - only `valid_to` moves - so nothing is re-tokenised or "
+        f"re-embedded, and the revision's {last['revise_chunks']} new chunks are an append "
+        f"({last['revise_ingest_s'] * 1000.0:.0f} ms to write).",
+        f"- A **deletion** costs **{last['delete_ms']:.0f} ms** at {last['chunks']} chunks "
+        f"({last['rebuild_ms'] / max(last['delete_ms'], 0.01):.1f}x under the rebuild). The "
+        f"{last['deleted_chunks']} chunks of `{last['deleted_doc']}` keep their slots, postings "
+        "and vector rows, the index's live set stops ranking them, and BM25's idf is recomputed "
+        "over the vocabulary. Reclaiming those rows is compaction, i.e. the rebuild beside it, "
+        "and is not attempted here.",
+        "- A tombstoned slot is filtered before it is scored, so the pruned view's top 5 "
+        f"{'matches' if all(row['delete_matches_fresh'] for row in rows) else 'does not match'} "
+        "a fresh build's at every level (`delete_matches_fresh` in `results/scale.json`).",
         "- The synthetic levels are generated text over a 300-word vocabulary: good for "
         "tokenising and scoring cost, meaningless for answer quality. Quality claims stay on "
         "the frozen sets.",
         "",
-        "- A change that is not an append still rebuilds: a revised document, a closed revision "
-        "window or a deleted chunk cannot be patched into a posting list, so `refresh()` drops "
-        "the view and builds it again. The report measures the case that can be extended, "
-        "because that is the one M26 changes.",
+        "- What still rebuilds is a re-ingest at an unchanged effective date: the chunk id "
+        "stays and its text changes, so the posting lists and the vector rows would both have "
+        "to be rewritten. A deletion also keeps its memory until the next rebuild, which is "
+        "what a tombstone trades for the time above.",
         "",
     ]
     return lines
@@ -209,7 +284,9 @@ def main() -> int:
         print(
             f"  {row['chunks']:>6} chunks: cold {row['cold_ms']:.1f} ms · warm p50 "
             f"{row['warm_p50']:.2f} ms · rebuild {row['rebuild_ms']:.0f} ms · append "
-            f"{row['incremental_ms']:.1f} ms ({row['refresh_mode']})"
+            f"{row['incremental_ms']:.1f} ms ({row['refresh_mode']}) · revise "
+            f"{row['revise_ms']:.1f} ms ({row['revise_mode']}) · delete "
+            f"{row['delete_ms']:.1f} ms ({row['delete_mode']})"
         )
     print("written: results/scale.md, results/scale.json")
     return 0

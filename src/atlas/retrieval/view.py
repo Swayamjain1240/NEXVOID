@@ -35,6 +35,10 @@ class TenantView:
         self._chunks = list(chunks)
         self.corpus_hash = corpus_fingerprint(self._chunks)  # M25: the cache key's corpus part
         self._index_of = {chunk.chunk_id: idx for idx, chunk in enumerate(self._chunks)}
+        # M39: a deleted chunk keeps its slot (and its postings and vector row) so that no
+        # index is renumbered; `_live` is the set a query may rank, and None means every slot.
+        self._removed: frozenset[int] = frozenset()
+        self._live: frozenset[int] | None = None
         self._sparse = BM25Index(texts, settings=settings)
         self._embedder = build_embedder(settings.embedder_kind, self._sparse.idf, settings=settings)
         self._matrix = self._embedder.embed(texts)
@@ -75,8 +79,15 @@ class TenantView:
         return self.mask.vocabulary
 
     def allowed(self, as_of: str) -> Allowed:
-        """Indices in force on `as_of`; None when no date was asked about (FR-29)."""
-        return self.mask.allowed(as_of)
+        """Indices in force on `as_of` and not deleted; None means every slot (FR-29, M39).
+
+        The live set is applied here, beside the date filter, so every retriever and the gate
+        filter a tombstone in one place instead of each keeping its own copy of the dead set.
+        """
+        allowed = self.mask.allowed(as_of)
+        if self._live is None:
+            return allowed
+        return self._live if allowed is None else allowed & self._live
 
     def vocabulary_for(self, as_of: str) -> frozenset[str]:
         """Vocabulary of the revisions in force, so novelty is judged against that date."""

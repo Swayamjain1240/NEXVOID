@@ -62,6 +62,38 @@ class BM25Index:
         }
         return grown
 
+    @classmethod
+    def pruned(cls, previous: BM25Index, removed_texts: list[str]) -> BM25Index:
+        """A new index that has forgotten `removed_texts`, keeping every posting (M39).
+
+        The removed chunks keep their slots, and a query already filters them through the
+        index's live set, so the postings and the doc-length list are shared untouched. What
+        has to move is idf: document frequency drops by one for every removed chunk that
+        carried the term, and the corpus size and mean length drop with those chunks. That is
+        O(removed tokens) plus the same O(vocabulary) sweep an append pays, not O(corpus).
+
+        A term whose only chunks were removed keeps an empty live frequency; its postings are
+        never scored, because every one of them is tombstoned. The removed length is taken
+        from the text rather than from a frozenset, so `avgdl` stays exact.
+        """
+        token_docs = [tokenize(text) for text in removed_texts]
+        pruned = cls.__new__(cls)
+        pruned._settings = previous._settings
+        pruned._doc_len = previous._doc_len  # positions are shared: postings index them
+        pruned._postings = previous._postings
+        live = len(previous._doc_len) - len(token_docs)
+        length = sum(previous._doc_len) - sum(len(tokens) for tokens in token_docs)
+        pruned._avgdl = (length / live) if live > 0 else 0.0
+        frequencies = {term: len(rows) for term, rows in previous._postings.items()}
+        for tokens in token_docs:
+            for term in _term_counts(tokens):
+                frequencies[term] = frequencies.get(term, 0) - 1
+        pruned.idf = {
+            term: math.log((live + 1) / (count + 0.5))
+            for term, count in frequencies.items()
+        }
+        return pruned
+
     def search(
         self, query_terms: list[str], *, k: int, allowed: frozenset[int] | None = None
     ) -> list[tuple[int, float]]:

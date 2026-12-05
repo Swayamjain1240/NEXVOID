@@ -49,12 +49,15 @@ class HybridIndex:
             self._versions.pop(tenant_id, None)
 
     def refresh(self, tenant_id: str) -> str:
-        """Pick up an ingest without dropping the view (M26).
+        """Pick up a write without dropping the view (M26, M39).
 
-        "extend" appends chunks that were not there before. "rebuild" is returned when a chunk
-        changed its text or revision window, or disappeared, because none of those can be
-        patched into a posting list or a vector row. "none" means the tenant's corpus version
-        has not moved, and "missing" means no view was built yet.
+        "extend" appends chunks that were not there before. "revise" applies a closed revision
+        window (the chunk keeps its text and id, only `valid_to` moves) and any new revision
+        beside it. "prune" applies a deletion: the chunks keep their slots and postings and the
+        index stops ranking them. "rebuild" is returned only when a chunk changed its text
+        under the same id, because a posting list and a vector row would both have to be
+        rewritten. "none" means the tenant's corpus version has not moved, and "missing"
+        means no view was built yet.
 
         The check is one row read (M30). The view is looked up first, so a tenant nobody has
         asked about costs nothing at all.
@@ -71,26 +74,35 @@ class HybridIndex:
             return "none"
         chunks = self._store.list_chunks(tenant_id=tenant_id)
         held = view._index_of
-        new_ids = {chunk.chunk_id for chunk in chunks}
-
-        def _differs(chunk) -> bool:
+        present = {chunk.chunk_id for chunk in chunks}
+        new = [chunk for chunk in chunks if chunk.chunk_id not in held]
+        rewritten = []
+        for chunk in chunks:
             position = held.get(chunk.chunk_id)
             if position is None:
-                return False
+                continue
             current = view._chunks[position]
-            return current.text != chunk.text or (
-                (current.valid_from, current.valid_to)
-                != (chunk.valid_from, chunk.valid_to)
-            )
-
-        if set(held) - new_ids or any(_differs(chunk) for chunk in chunks):
-            self.invalidate(tenant_id)
-            self._view(tenant_id)
-            return "rebuild"
+            if current.text != chunk.text:
+                # M39: the one change no copy can patch - the postings and the vector row
+                # would both have to be rewritten, so this still rebuilds
+                self.invalidate(tenant_id)
+                self._view(tenant_id)
+                return "rebuild"
+            if (current.valid_from, current.valid_to) != (
+                chunk.valid_from,
+                chunk.valid_to,
+            ):
+                rewritten.append(chunk)
+        removed = frozenset(set(held) - present)
         # M32: a swap, not an edit. A request that already holds `view` finishes against a
-        # structure nothing writes to, and the next request finds the grown one.
-        self._views[tenant_id] = grown_view(view, [c for c in chunks if c.chunk_id not in held])
+        # structure nothing writes to, and the next request finds the new one. M39 uses the
+        # same swap for a closed window and for a deletion.
+        self._views[tenant_id] = grown_view(
+            view, new, rewritten=rewritten, removed=removed
+        )
         self._versions[tenant_id] = version
+        if rewritten or removed:
+            return "revise" if new or rewritten else "prune"
         return "extend"
 
     def corpus_hash(self, tenant_id: str) -> str:
