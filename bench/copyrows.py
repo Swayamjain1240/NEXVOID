@@ -209,9 +209,11 @@ def render(rows: list[dict], payload: dict) -> list[str]:
             "saving is real, and so is the request it would add. The default stays the "
             "copy."
             if abs(delta) > floor
-            else "The blocks cost no more than this run can resolve, so the memory is free "
-            "at this block count and the copy is not replaced yet: `refresh(shared=True)` "
-            "is available and off by default until a load report shows otherwise."
+            else "The blocks' cost is no larger than this run can resolve, and a smaller "
+            "one is not excluded: the floor is a limit on what can be read, not a "
+            "measurement of zero. So the copy is not replaced on this evidence - the "
+            "39.5 MB per grow is a reading, while the request-path difference is only "
+            "bounded. `refresh(shared=True)` exists and is off by default."
         ),
         "- **Read the shape, not the megabytes.** These are this "
         f"{LEVEL}-chunk synthetic corpus on this machine. What transfers is the ratio: the "
