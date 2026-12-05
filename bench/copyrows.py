@@ -46,7 +46,9 @@ ROUNDS = 2  # one arm per round each way, so the order rotates
 GROW_DOCS = 5
 GROWS = 10  # grows per arm: the shared arm then scores eleven blocks
 QUERY_REPEATS = 5
-QUERIES_PER_REPEAT = 40
+# a query costs ~30 ms at this size (`results/scale-m39.md`), so 40-query windows gave
+# a p95 the first run could not resolve (a 193 ms spread); 200 makes each window ~6 s
+QUERIES_PER_REPEAT = 200
 ARMS = ("vstack", "shared")
 
 
