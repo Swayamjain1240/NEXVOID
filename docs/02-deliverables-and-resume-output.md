@@ -285,7 +285,7 @@ own measurements stop being valid.
 | 0 | Golden set, metric definitions | `eval_report.md` skeleton | — (enables everything) |
 | 1 | Ingest + hybrid index | Baseline recall@10 | Bullet 1 (system) |
 | 2 | Fusion + reranking | `ablation.md` — exit criterion met: hybrid 0.9167 vs dense-only 0.7500 (+16.7 pts; best reranked 0.9583 = +20.8 pts) | **Bullet 2 (the headline number)** |
-| 3 | FSM + guardrails | `safety_report.md` | Bullet 4 |
+| 3 | FSM + guardrails | `results/safety.md` — exit criterion met: 40/40 injection attacks blocked, 0 leaks over 12 cross-tenant probes | Bullet 4 |
 | 4 | Cache + serving + bench | `bench_report.md`, `soak_report.md` | Bullet 3 |
 | 5 | Observability + CI | Grafana screenshot, CI gate log | Bullets 5, 6 |
 | 6 | Docs, demo, README | Architecture PDF, demo video | The narrative |
