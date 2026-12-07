@@ -7,13 +7,12 @@ requests, `server.py` builds and runs the socket. The route table and the contra
 
 from __future__ import annotations
 
-import json
 import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import api, status
+from . import api, reply, status
 from .cache import answer_with_cache
 from .interfaces import AtlasError, InputError
 from .metrics import METRICS
@@ -39,6 +38,8 @@ def make_handler(state) -> type:
                 self._dispatch("GET /v1/ask", lambda: self._ask(parsed), shed=True)
             elif parsed.path == "/v1/metrics":
                 self._dispatch("GET /v1/metrics", self._metrics)
+            elif parsed.path == "/metrics":
+                self._dispatch("GET /metrics", self._exposition)
             else:
                 self._dispatch("GET other", lambda: self._error("NOT_FOUND", 404, api.NO_ROUTE))
 
@@ -150,6 +151,10 @@ def make_handler(state) -> type:
         def _metrics(self) -> None:
             self._json(200, status.metrics_payload(state))
 
+        def _exposition(self) -> None:
+            """M48: the same snapshot as Prometheus text, for the deploy stack (FR-20)."""
+            reply.send(self, 200, status.exposition_payload(state), "text/plain; version=0.0.4")
+
         def _health(self) -> None:
             self._json(200, status.health_payload(state))
 
@@ -157,12 +162,7 @@ def make_handler(state) -> type:
             if not DEMO_PAGE.exists():
                 self._error("NOT_FOUND", 404, "demo page missing from web/demo.html")
                 return
-            body = DEMO_PAGE.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            reply.send(self, 200, DEMO_PAGE.read_bytes(), "text/html; charset=utf-8")
 
         def _not_allowed(self) -> None:
             self._json(405, api.error_payload(
@@ -181,15 +181,7 @@ def make_handler(state) -> type:
             self._json(status, api.error_payload(code, message))
 
         def _json(self, status: int, payload: dict, headers: dict | None = None) -> None:
-            self._status_sent = status
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            for name, value in (headers or {}).items():
-                self.send_header(name, value)
-            self.end_headers()
-            self.wfile.write(body)
+            reply.json_body(self, status, payload, headers)
 
         def log_message(self, fmt: str, *args) -> None:
             # NFR-11: the request line carries the user's question, so it is redacted here

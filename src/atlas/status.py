@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 
+from . import exposition
 from .metrics import METRICS
 
 
@@ -39,3 +40,8 @@ def metrics_payload(state) -> dict:
     # latency curve that cannot tell a bigger corpus from a rebuild
     payload["reload"] = state.reload_stats()
     return payload
+
+
+def exposition_payload(state) -> bytes:
+    """M48: the Prometheus text a scrape reads, rendered from the same payload (FR-20)."""
+    return exposition.render(metrics_payload(state)).encode("utf-8")

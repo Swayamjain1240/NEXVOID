@@ -7,6 +7,7 @@ Routes (the handler lives in `handler.py`):
     GET  /v1/ask?q=...     the product: cited answer or refusal (JSON)
     POST /v1/ask           the same answer from {"query", "mode"} (FR-20)
     GET  /v1/metrics       process counters and latency summary (FR-20)
+    GET  /metrics          the same snapshot as Prometheus text (M48, FR-20)
 
 Headers:
     Authorization: Bearer <token>   required when ATLAS_API_TOKEN is set in the env
