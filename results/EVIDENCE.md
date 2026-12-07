@@ -10,7 +10,7 @@ test or report that demonstrates them.
 | FR-24 | recall@k, precision@k, MRR and nDCG@10 over the frozen golden set | `results/eval_report.md` |
 | FR-25 | one row per retrieval mode, compared on the same questions | `results/ablation.md` |
 | FR-26 | corpus size, golden-set size, machine, timestamp and encoder in each header | `results/eval_report.md` |
-| FR-27 | the eval gate fails on a recall or refusal regression; the failure is demonstrated, not assumed | `results/ci_gate.md` |
+| FR-27 | the eval gate fails on a recall or refusal regression; `tests/test_eval_gate.py` asserts exit 1 against an unreachable baseline on every run, and the demo records both transcripts | `results/ci-gate-m47.md` |
 | FR-28 | clean clone: setup, ingest, eval, serve, in one documented sequence | `results/handover.md` |
 | FR-29 | dated questions answered from the revision in force; zero citations post-date the question | `results/temporal.md` |
 | FR-30 | a rule that only exists later is refused as `not_yet_in_effect` with its effective date | `results/temporal.md` |
