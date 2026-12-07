@@ -394,6 +394,18 @@ def soak_line(ten: dict | None) -> list[str]:
     ]
 
 
+def sweep_provenance(command: str) -> dict:
+    """The shared provenance names the eval command; a load report must name its own.
+
+    `eval.run_eval.provenance()` is reused for the commit and host identity, but its
+    `regenerate_with` reads `python -m eval.run_eval`, which renders the evaluation report.
+    A reader who followed it from a load report would regenerate the wrong file.
+    """
+    record = provenance()
+    record["regenerate_with"] = command
+    return record
+
+
 def write_bench(rows: list[dict], payload: dict, *, stem: str = "bench", label: str = "",
                 command: str = "python -m bench.sweep") -> None:
     """`stem` lets a one-off run keep its own report instead of replacing the canonical curve.
@@ -402,6 +414,7 @@ def write_bench(rows: list[dict], payload: dict, *, stem: str = "bench", label: 
     stem is only reproducible if the flags that made it are written down with it.
     """
     RESULTS.mkdir(exist_ok=True)
+    payload = {**payload, "provenance": sweep_provenance(command)}
     (RESULTS / f"{stem}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     ten = next((row for row in rows if row["users"] == NFR01_USERS), None)
     verdict = "PASS" if ten and ten["p95_ms"] <= NFR01_P95_MS else "FAIL"
@@ -460,6 +473,17 @@ def write_soak(row: dict, payload: dict, *, stem: str = "") -> None:
     """One report per load model, so no run can replace a number that answers another question."""
     RESULTS.mkdir(exist_ok=True)
     stem = stem or soak_stem(row)
+    command = (
+        f"python -m bench.sweep --soak-seconds {int(row['duration_seconds'])} "
+        f"--users {row['users']}"
+        + (f" --think-ms {row['think_ms']:.0f}" if row.get("think_ms") else "")
+        + (f" --writer-seconds {row['writer_seconds']:.0f}" if row.get("writer_seconds") else "")
+        + (f" --writer-tenant {row.get('writer_tenant', SETTINGS.default_tenant)}"
+           if row.get("writer_tenant", SETTINGS.default_tenant) != SETTINGS.default_tenant else "")
+        + (f" --pregrow {row['pregrown_documents']}" if row.get("pregrown_documents") else "")
+        + (f" --out {stem}" if stem.startswith("soak-") and stem != soak_stem(row) else "")
+    )
+    payload = {**payload, "provenance": sweep_provenance(command)}
     (RESULTS / f"{stem}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     model = (
         f"{row['think_ms']:.0f} ms think time per user (interactive model)"
@@ -470,14 +494,7 @@ def write_soak(row: dict, payload: dict, *, stem: str = "") -> None:
     lines = [
         f"# Soak — {row['duration_seconds'] / 60:.0f} minutes at {row['users']} users (M10)",
         "",
-        f"Command: `python -m bench.sweep --soak-seconds {int(row['duration_seconds'])} "
-        f"--users {row['users']}"
-        + (f" --think-ms {row['think_ms']:.0f}" if row.get("think_ms") else "")
-        + (f" --writer-seconds {row['writer_seconds']:.0f}" if row.get("writer_seconds") else "")
-        + (f" --writer-tenant {tenant}" if tenant != SETTINGS.default_tenant else "")
-        + (f" --pregrow {row['pregrown_documents']}" if row.get("pregrown_documents") else "")
-        + (f" --out {stem}" if stem.startswith("soak-") and stem != soak_stem(row) else "")
-        + f"` · commit `{payload['provenance']['commit']}`",
+        f"Command: `{command}` · commit `{payload['provenance']['commit']}`",
         "",
         "| metric | value |",
         "|---|---|",
@@ -1071,7 +1088,7 @@ def interleave_summary(stem: str = "interleaved") -> int:
         ]
     files = {
         "stem": stem,
-        "provenance": provenance(),
+        "provenance": sweep_provenance(command),
         "short_curve_p95": short,
         "arms": summary,
         "ordered": ordered,
