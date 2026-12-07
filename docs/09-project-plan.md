@@ -42,7 +42,7 @@ The right-hand column is not a wish list for later; it is what this project will
 | D5 | Eval harness | `eval/run_eval.py` | writes all three modes to `results/` |
 | D6 | Baseline report | `results/eval_report.md` | provenance header + ablation table |
 | D7 | Demo page | `src/atlas/web/index.html` | ask → answer → citations |
-| D8 | CI pipeline | `.github/workflows/ci.yml` | lint + tests + eval gate |
+| D8 | CI pipeline | `.github/workflows/ci.yml` | lint + tests + limits + corpus + eval gate + safety |
 | D9 | README | `README.md` | number, machine, one command |
 
 ---
@@ -213,7 +213,7 @@ is that each commit is a reviewable, self-contained step of the design.
 | tests | pytest | unit/contract/integration |
 | quality | ruff | lint + format in CI |
 | size discipline | `scripts/check_limits.py` | any `src/*.py` > 200 lines fails CI |
-| CI | GitHub Actions | lint → tests → limits → eval gate |
+| CI | GitHub Actions | lint → tests → limits → corpus → eval gate → safety |
 
 ---
 
@@ -252,7 +252,7 @@ All ten boxes in [Build Plan §11](03-build-plan.md#11-definition-of-done-for-th
 |---|---|---|
 | M3 | `eval_report.md`, ablation | the recall/precision bullet |
 | M4 | demo + refusal tests | the guardrails/behaviour bullet |
-| M5 | CI log, clean clone | the reproducibility bullet |
+| M5 | CI log (`results/ci-run-79.md`), clean clone | the reproducibility bullet |
 | M6 | delta table | the "improved by X" bullet |
 
 A bullet without its milestone is deleted, not softened.

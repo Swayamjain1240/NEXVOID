@@ -52,6 +52,7 @@ atlas/
 │   ├── cache/                     ← exact + semantic (cosine ≥ θ), tenant-namespaced, TTL-busted
 │   ├── obs/                       ← spans, metrics registry, structured logging, redaction
 │   └── api.py                     ← /v1/ask (GET+POST), /v1/healthz, /health, /v1/metrics
+│                                    and /metrics (Prometheus text, M48)
 │                                    (as built: M18, ADR-0012; ingest is CLI-only)
 ├── eval/
 │   ├── golden_set.jsonl           ← ~150 labeled queries (answerable + unanswerable)
@@ -78,7 +79,7 @@ atlas/
 │   ├── Dockerfile                 ← multi-stage, non-root, healthcheck
 │   ├── docker-compose.yml         ← api + prometheus + grafana (provisioned dashboard)
 │   └── grafana/                   ← dashboard JSON committed as code
-├── .github/workflows/ci.yml       ← lint → types → unit → integration → eval gate → image
+├── .github/workflows/ci.yml       ← lint → tests → 200-line ceiling → corpus → eval gate → safety
 └── tests/                         ← unit + integration + the adversarial suites as pytest
 ```
 
@@ -287,7 +288,7 @@ own measurements stop being valid.
 | 2 | Fusion + reranking | `ablation.md` — exit criterion met: hybrid 0.9167 vs dense-only 0.7500 (+16.7 pts; best reranked 0.9583 = +20.8 pts) | **Bullet 2 (the headline number)** |
 | 3 | FSM + guardrails | `results/safety-m47.md` — exit criterion met: 40/40 injection attacks blocked, 0 leaks over 12 cross-tenant probes, 3/3 degraded answers | Bullet 4 |
 | 4 | Cache + serving + bench | `results/bench.md`, `results/soak-m46.md` — exit criterion met: NFR-01 p95 **18.19 ms** at 10 users (burst) and **22.52 ms** over a 30-minute saturation soak on the shipped tree (1,657,870 requests, 921 rps, 0 shed, 0 failures), against the 50 ms target. NFR-02 (≤1200 ms at 20 users) is not measured: that needs the stage-2 generator | Bullet 3 |
-| 5 | Observability + CI | Grafana screenshot, CI gate log | Bullets 5, 6 |
+| 5 | Observability + CI | `results/observability-m48.md` (live counters, scrape text, 0 unexported series), `results/ci-run-79.md` (the run's own step log), `docs/grafana.png` — exit criterion met: the gate exits 1 on a deliberate regression (`results/ci-gate-m47.md`) and CI run 79 is green on the same nine steps. The Grafana dashboard ships as provisioned JSON in `deploy/` and the screenshot is of a stack scraping the shipped server (46 `atlas_*` series). One honest gap: the image was never built (no Docker daemon here), so the stack ran from portable binaries | Bullets 5, 6 |
 | 6 | Docs, demo, README | Architecture PDF, demo video | The narrative |
 
 Note the sequencing: bullets 2 and 3 — the two numbers a recruiter actually stops on — come out of
@@ -306,9 +307,9 @@ generated.
 - [ ] 40-attack injection suite with per-attack verdicts; tenant probe suite at zero leaks
 - [ ] Load test at ≥3 concurrency levels, plus a 30-minute soak
 - [ ] Degraded mode demonstrated (provider failure simulated), not just coded
-- [ ] Grafana dashboard committed as JSON and screenshotted with real traffic
-- [ ] One trace waterfall of a slow request, annotated with where the time went
-- [ ] CI eval gate demonstrated by a deliberate regression commit that fails the build
+- [x] Grafana dashboard committed as JSON and screenshotted with real traffic — `deploy/grafana/dashboards/atlas.json`, `docs/grafana.png`, measured in `results/observability-m48.md`
+- [x] One trace waterfall of a slow request, annotated with where the time went — `docs/14-request-trace.md` over `results/trace.md`
+- [x] CI eval gate demonstrated by a deliberate regression commit that fails the build — `results/ci-gate-m47.md`: exit 0 at 0.9167, exit 1 at 0.9967
 - [ ] `docs/adr/` has ≥5 decisions, each with a rejected alternative
 - [ ] README opens with a result table and a single reproduce command
 - [ ] 5-minute demo video: answer with citation → refusal → escalation → injection blocked → degraded

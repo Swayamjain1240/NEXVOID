@@ -16,6 +16,7 @@ test or report that demonstrates them.
 | FR-30 | a rule that only exists later is refused as `not_yet_in_effect` with its effective date | `results/temporal.md` |
 | NFR-05 | precision@5 (capped) reported beside recall@10 | `results/ablation.md` |
 | NFR-07 | 30 minutes at 10 users with zero unhandled exceptions | `results/soak.md` |
+| NFR-14 | the process's own counters and per-route latency, rendered as Prometheus text and matched panel by panel against the committed dashboard | `results/observability-m48.md` |
 | NFR-18 | every reported number produced offline by the hashed embedder, with no provider key | `results/eval_report.md` |
 | NFR-19 | each metric in the README names the command that produced it | `README.md` |
 | FR-21 | `trace_id` and four stage timings asserted on both GET and POST answers | `tests/test_api_contract.py` |
