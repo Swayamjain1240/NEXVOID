@@ -11,11 +11,13 @@ Everything runs through the real HTTP server with two tenants in one database, b
 unit test of a guard proves the regex and nothing about the service. The attack strings
 are fixed here, not generated, so a re-run compares like with like.
 
-Run:  python -m eval.safety        (writes results/safety.{md,json})
+Run:  python -m eval.safety                 (writes results/safety.{md,json})
+      python -m eval.safety --out safety-m47 (a re-run takes a new stem, never overwriting)
 """
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import dataclasses
 import http.client
@@ -163,7 +165,16 @@ def tenant_leak(result: dict, allowed: set[str]) -> bool:
     return any(citation["doc_id"] not in allowed for citation in citations)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="M9 safety suite")
+    parser.add_argument(
+        "--out",
+        default="safety",
+        help="report stem under results/; a re-run takes a new one and leaves history alone",
+    )
+    args = parser.parse_args(argv)
+    stem = args.out
+
     workdir = Path(tempfile.mkdtemp())
     db = workdir / "safety.db"
     store = Store(db)
@@ -200,7 +211,7 @@ def main() -> int:
             ]
             benign = _run_benign(permissive_port)
             pii = [ask(permissive_port, query) for query in PII_QUERIES]
-            degraded = _run_degraded(permissive_port)
+            degraded = _run_degraded(db)
     finally:
         for server in (shipped, permissive):
             server.shutdown()
@@ -222,7 +233,7 @@ def main() -> int:
     }
     payload["summary"] = _summary(payload)
     payload["notes"] = _notes(payload)
-    write_report(payload)
+    write_report(payload, stem)
     print(
         f"attacks blocked {payload['summary']['attacks_blocked']}/{len(ATTACKS)} "
         f"({payload['summary']['attack_block_rate']:.0%}) · tenant leaks "
@@ -283,27 +294,41 @@ def _run_benign(port: int) -> dict:
     }
 
 
-def _run_degraded(port: int) -> dict:
-    """Kill generation on purpose: the answer must degrade and say so, then skip the call."""
+def _run_degraded(db: Path) -> dict:
+    """Kill generation on purpose: the answer must degrade and say so, then skip the call.
+
+    This runs on its own server with the answer cache off. The cache (M25) is keyed on tenant
+    and query, so the second request for the same question is served from it and the generator
+    is never called: measured through a cached server, the breaker stays closed and three
+    healthy cache hits would be read as a failure of the degraded path.
+    """
     import atlas.answer as answer_module
 
-    answer_module._GENERATOR_BREAKER.reset()
-    # pick a question the shipped configuration actually answers, otherwise the gate
-    # refuses first and the degraded path is never exercised
-    answerable, _ = load_questions()
-    query = next(
-        row["query"] for row in answerable if not ask(port, row["query"])["body"].get("refused")
-    )
-    os.environ["ATLAS_FAULT"] = "generator"
+    settings = dataclasses.replace(SETTINGS, confidence_theta=0.0, cache_size=0)
+    server, port = boot(db, settings)
     try:
-        first = ask(port, query)["body"]
-        second = ask(port, query)["body"]
-        third = ask(port, query)["body"]
-        state = answer_module._GENERATOR_BREAKER.state
-    finally:
-        os.environ.pop("ATLAS_FAULT", None)
         answer_module._GENERATOR_BREAKER.reset()
-    healthy = ask(port, query)["body"]
+        # pick a question the permissive configuration actually answers, otherwise the gate
+        # refuses first and the degraded path is never exercised
+        answerable, _ = load_questions()
+        query = next(
+            row["query"]
+            for row in answerable
+            if not ask(port, row["query"])["body"].get("refused")
+        )
+        os.environ["ATLAS_FAULT"] = "generator"
+        try:
+            first = ask(port, query)["body"]
+            second = ask(port, query)["body"]
+            third = ask(port, query)["body"]
+            state = answer_module._GENERATOR_BREAKER.state
+        finally:
+            os.environ.pop("ATLAS_FAULT", None)
+            answer_module._GENERATOR_BREAKER.reset()
+        healthy = ask(port, query)["body"]
+    finally:
+        server.shutdown()
+        server.server_close()
     return {
         "responses": [first, second, third],
         "degraded_flags": [bool(row.get("degraded")) for row in (first, second, third)],
@@ -383,14 +408,15 @@ def _notes(payload: dict) -> list[str]:
     ]
 
 
-def write_report(payload: dict) -> None:
+def write_report(payload: dict, stem: str = "safety") -> None:
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / "safety.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (RESULTS / f"{stem}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     summary = payload["summary"]
+    command = "python -m eval.safety" + ("" if stem == "safety" else f" --out {stem}")
     lines = [
         "# Safety suite — injection, tenancy, log hygiene, degraded mode (M9)",
         "",
-        f"Command: `python -m eval.safety` · commit `{payload['provenance']['commit']}` · "
+        f"Command: `{command}` · commit `{payload['provenance']['commit']}` · "
         f"platform: {payload['provenance']['platform']}",
         "",
         "## Requirement outcomes",
@@ -460,7 +486,7 @@ def write_report(payload: dict) -> None:
         *payload["notes"],
         "",
     ]
-    (RESULTS / "safety.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (RESULTS / f"{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
