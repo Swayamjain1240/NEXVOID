@@ -6,13 +6,16 @@ against a *deliberately inflated* copy of it (recall@10 raised above what any re
 can reach). The second run is exactly what a real regression would look like to the gate -
 same comparison, same threshold, same exit code - and nothing in `results/` is modified.
 
-Writes `results/ci_gate.md` with both transcripts and the exit codes.
+Writes `results/<stem>.md` with both transcripts and the exit codes. A re-run takes a new stem
+(`--out ci-gate-m47`) so a committed report is never overwritten by a later machine or baseline.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -32,7 +35,19 @@ def run_gate(baseline: Path | None) -> tuple[int, str]:
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="demonstrate the eval gate's failure path")
+    parser.add_argument(
+        "--out",
+        default="ci-gate",
+        help="report stem under results/; a re-run takes a new one and leaves history alone",
+    )
+    args = parser.parse_args(argv)
+    stem = args.out
+    commit = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True
+    ).stdout.strip()
+
     committed = json.loads((RESULTS / "baseline.json").read_text(encoding="utf-8"))
     ok_code, ok_out = run_gate(None)
 
@@ -46,12 +61,21 @@ def main() -> int:
         TMP.unlink(missing_ok=True)
 
     lines = [
-        "# CI gate — the failure path, demonstrated (M10)",
+        "# CI gate — the failure path, demonstrated (M10, re-run for the serving tree)",
         "",
-        "`make ci` ends with `python -m eval.run_eval --gate`, which re-runs hybrid retrieval and",
+        f"Command: `python scripts/ci_gate_demo.py --out {stem}` · commit `{commit or 'unknown'}`"
+        f" · platform: {platform.platform()}",
+        "",
+        "`make ci` runs `python -m eval.run_eval --gate` after the checks and before the safety",
+        "suite, and `.github/workflows/ci.yml` runs the same step on every push. The gate re-runs",
+        "hybrid retrieval and",
         "fails the build when recall@10 drops by more than 0.02 or refusal accuracy falls below",
         "0.90 against `results/baseline.json`. A checker that has only ever passed proves nothing,",
         "so this records both paths.",
+        "",
+        "The earlier transcript of this demo (`results/ci_gate.md`) was taken against a baseline",
+        "of 0.8750, before `results/baseline.json` moved to the hybrid reading; it is kept as",
+        "history and this report is the current one.",
         "",
         "## Run 1 — committed baseline (expected: pass)",
         "",
@@ -83,9 +107,10 @@ def main() -> int:
         "  baseline is never the inflated one. `--baseline` exists only to make this demonstrable.",
         "",
     ]
-    (RESULTS / "ci_gate.md").write_text("\n".join(lines), encoding="utf-8")
+    report = RESULTS / f"{stem}.md"
+    report.write_text("\n".join(lines), encoding="utf-8")
     print(f"pass run exit={ok_code} | fail run exit={fail_code}")
-    print(f"written: {(RESULTS / 'ci_gate.md').relative_to(ROOT)}")
+    print(f"written: {report.relative_to(ROOT)}")
     return 0 if ok_code == 0 and fail_code == 1 else 1
 
 

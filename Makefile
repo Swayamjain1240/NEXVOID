@@ -7,10 +7,13 @@ VENV_PY ?= $(PY)
 # on a Windows checkout the venv interpreter is .venv/Scripts/python.exe;
 # on Unix .venv/bin/python - set VENV_PY accordingly when using venv targets.
 
-.PHONY: corpus limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive soak-writes compact load-rows dashboard trace gate-demo check ci setup ingest serve handover tenancy backup restore rerank-large scale-m39 copy-rows copy-rows-paired
+.PHONY: corpus lint limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive soak-writes compact load-rows dashboard trace gate gate-demo check ci setup ingest serve handover tenancy backup restore rerank-large scale-m39 copy-rows copy-rows-paired
 
 corpus:
 	$(PY) scripts/check_corpus.py
+
+lint:
+	$(PY) -m ruff check .
 
 limits:
 	$(PY) scripts/check_limits.py
@@ -135,13 +138,17 @@ dashboard:
 trace:
 	$(PY) scripts/trace_sample.py
 
+gate:
+	$(PY) -m eval.run_eval --gate
+
 gate-demo:
 	$(PY) scripts/ci_gate_demo.py
 
-check: limits corpus test
+check: lint limits corpus test
 
-# the CI gate also runs the safety suite: a guard regression must fail the build
-ci: check safety
+# same steps as .github/workflows/ci.yml, in the same order: a gate that only exists
+# in the workflow is not a gate anyone can run before pushing.
+ci: check gate safety
 
 # FR-28 one-command path (the clean-clone proof in M5 of the plan / our M6):
 setup:
