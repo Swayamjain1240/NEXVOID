@@ -89,7 +89,10 @@ Target ceilings (the plan the file-splitting follows):
 | `retrieval/dense.py` | 120 | hashed vectors, cosine |
 | `retrieval/fuse.py` | 60 | RRF |
 | `retrieval/rerank.py` | 80 | coverage blend |
-| `store.py` | 160 | SQLite, tenancy, idempotent ingest |
+| `store/` (chunk, writes, reads, backup, restore, core) | 160 each | SQLite, tenancy, idempotent ingest |
+| `env.py` | 80 | environment parsing, imported by `config.py` only |
+| `retrieval/viewquery.py`, `retrieval/maintenance.py` | 160 each | read-only view accessors; writes applied to a built view |
+| `cli_writes.py`, `cli_ask.py` | 140 each | operator writes; operator reads |
 | `generate.py` | 120 | extractive answers + citations |
 | `pipeline.py` | 150 | confidence, refusal, orchestration |
 | `api.py` | 150 | HTTP, validation, error mapping |

@@ -319,7 +319,7 @@ The part most portfolio projects skip, and the reason their numbers are not beli
 | Phase | Deliverable | Exit criterion |
 |---|---|---|
 | 0 | Corpus + golden set + metric definitions | 150 labeled queries committed |
-| 1 | Ingestion + hybrid index | Recall baseline measured |
+| 1 | Ingestion + hybrid index | Recall baseline measured — **met and measured**: recall@10 **0.9583** sparse, **0.9167** hybrid and **0.7500** dense over the 24 frozen questions (`results/eval_report.md`) |
 | 2 | Fusion + reranking + ablations | ≥ +15 pts recall vs. dense-only — **met and measured**: hybrid **0.9167** against dense-only **0.7500** (**+16.7 pts**), best reranked **0.9583** (**+20.8 pts**) on the shipped hashed default (`results/ablation.md`); under the stage-2 trained encoder hybrid 0.9583 trails dense 1.0000, so the criterion holds for the default and not for that encoder |
 | 3 | Agent FSM + guardrails | 0 cross-tenant leaks, injection suite passes — **met and measured**: **0** cross-tenant leaks over 12 probes (NFR-09) and **40/40** injection attacks blocked both with the guard alone and end to end (NFR-10), 0 raw personal values in 133 audited log lines, 0 false positives on 30 frozen questions, 3/3 degraded answers (`results/safety.md`, `python -m eval.safety`); the FSM records the states the extractive path already walks and refuses a skipped one (`src/atlas/fsm.py`, `tests/test_fsm.py`), but adds no retry or loop — that needs the stage-2 verifier and generator (FR-17) |
 | 4 | Serving, caching, load tests | p95 budget met at target concurrency |

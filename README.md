@@ -110,7 +110,7 @@ Combines complementary retrieval techniques to improve evidence discovery.
 - Uses SQLite for persistence.
 - Uses NumPy as the only runtime dependency.
 - Enforces a 200-line ceiling for individual modules.
-- Enforces 12 architecture rules through an import-graph test.
+- Enforces 18 architecture rules through an import-graph test.
 
 ### 6. Temporal Revision Windows
 
@@ -130,7 +130,8 @@ The following results come from the project's recorded evaluation reports and ap
 |---|---:|
 | Evaluation corpus | 18 documents |
 | Frozen golden queries | 24 |
-| Hybrid Recall@10 | 0.9583 |
+| Hybrid Recall@10 | 0.9167 |
+| Best reranked configuration, Recall@10 | 0.9583 |
 | Confidence intervals | 95% Wilson intervals |
 | Ablation configurations | 5 configurations × 2 encoders |
 
@@ -165,8 +166,8 @@ These are observed results from the tested security cases, not proof of universa
 
 | Engineering check | Result |
 |---|---:|
-| Automated tests | 201 |
-| Architecture rules enforced | 12 |
+| Automated tests | 250 |
+| Architecture rules enforced | 18 |
 | Architecture decision records | 13 |
 | Frozen evaluation question sets | 7 |
 | Determinism probe | 0 differences |
