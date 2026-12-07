@@ -23,6 +23,7 @@ RULES: dict[str, tuple[str, ...]] = {
     # leaves
     "atlas.config": ("atlas",),
     "atlas.interfaces": ("atlas",),
+    "atlas.env": ("atlas",),
     "atlas.text": ("atlas.retrieval", "atlas.store", "atlas.answer", "atlas.guard",
                    "atlas.handler", "atlas.server", "atlas.cli"),
     # ranking knows passages, not answers
@@ -35,6 +36,7 @@ RULES: dict[str, tuple[str, ...]] = {
     "atlas.breaker": ("atlas.handler", "atlas.server", "atlas.cli"),
     "atlas.support": ("atlas.answer", "atlas.handler", "atlas.server", "atlas.cli"),
     "atlas.select": ("atlas.handler", "atlas.server", "atlas.cli"),
+    "atlas.generate": ("atlas.answer", "atlas.handler", "atlas.server", "atlas.cli"),
     "atlas.phrase": ("atlas.answer", "atlas.handler", "atlas.server", "atlas.cli"),
     # M21: window arithmetic is a leaf; it may not reach into storage or ranking
     "atlas.versions": ("atlas.store", "atlas.retrieval", "atlas.answer", "atlas.handler",
@@ -49,6 +51,10 @@ RULES: dict[str, tuple[str, ...]] = {
 }
 
 HTTP_ALLOWED = {"atlas.handler", "atlas.server", "atlas.cli"}
+
+# One documented exception to "config is a leaf": `env.py` is stdlib-only parsing that
+# the 200-line ceiling forced out of `config.py`. Nothing else may be imported by it.
+ALLOWED: dict[str, tuple[str, ...]] = {"atlas.config": ("atlas.env",)}
 
 
 def _module_name(path: Path) -> str:
@@ -98,6 +104,8 @@ def test_every_rule_holds():
                     hits = {i for i in imports if _matches(i, "atlas")}
                 else:
                     hits = {i for i in imports if _matches(i, banned)}
+                allowed = ALLOWED.get(module, ())
+                hits = {hit for hit in hits if not any(_matches(hit, ok) for ok in allowed)}
                 if hits:
                     violations.append(f"{module} imports {sorted(hits)} (forbidden: {banned})")
     assert not violations, "\n".join(violations)

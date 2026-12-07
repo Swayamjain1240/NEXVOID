@@ -19,16 +19,8 @@ from .interfaces import AtlasError, InputError
 from .metrics import METRICS
 from .obs import redact
 
-
-def _bearer(header: str) -> str:
-    """The token in `Bearer <token>`; anything else is no token, so a map cannot match it."""
-    prefix = "Bearer "
-    return header[len(prefix):] if header.startswith(prefix) else ""
-
 ROOT = Path(__file__).resolve().parents[2]  # src/atlas/handler.py -> model 1/
 DEMO_PAGE = ROOT / "web" / "demo.html"
-_NO_ROUTE = "unknown route; see GET /v1/healthz"
-
 
 def make_handler(state) -> type:
     """Binds the shared state once; the handler class itself stays stateless."""
@@ -48,14 +40,14 @@ def make_handler(state) -> type:
             elif parsed.path == "/v1/metrics":
                 self._dispatch("GET /v1/metrics", self._metrics)
             else:
-                self._dispatch("GET other", lambda: self._error("NOT_FOUND", 404, _NO_ROUTE))
+                self._dispatch("GET other", lambda: self._error("NOT_FOUND", 404, api.NO_ROUTE))
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             if parsed.path == "/v1/ask":
                 self._dispatch("POST /v1/ask", self._ask_post, shed=True)
             else:
-                self._dispatch("POST other", lambda: self._error("NOT_FOUND", 404, _NO_ROUTE))
+                self._dispatch("POST other", lambda: self._error("NOT_FOUND", 404, api.NO_ROUTE))
 
         def do_PUT(self) -> None:
             self._dispatch("other method", self._not_allowed)
@@ -134,7 +126,7 @@ def make_handler(state) -> type:
             The map is checked first, so setting both variables narrows access instead of
             leaving the shared token as a way around the scopes.
             """
-            token = _bearer(self.headers.get("Authorization", ""))
+            token = api.bearer_token(self.headers.get("Authorization", ""))
             settings = state.settings
             if not (settings.api_token or settings.api_tokens):
                 return True

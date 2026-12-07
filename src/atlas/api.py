@@ -120,3 +120,12 @@ def _stage_total(timings: dict[str, float | dict[str, float]]) -> float:
 def error_payload(code: str, message: str) -> dict:
     """FR-23: every non-2xx body is `{"error": {"code", "message"}}`, never a traceback."""
     return {"error": {"code": code, "message": message}}
+
+
+NO_ROUTE = "unknown route; see GET /v1/healthz"
+
+
+def bearer_token(header: str) -> str:
+    """The token in `Bearer <token>`; anything else is no token, so a map cannot match it."""
+    prefix = "Bearer "
+    return header[len(prefix):] if header.startswith(prefix) else ""

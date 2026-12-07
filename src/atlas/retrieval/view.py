@@ -21,13 +21,14 @@ from .passages import to_passages
 from .rows import dense_scores
 from .sparse import BM25Index
 from .timing import stamp, start
+from .viewquery import ViewQuery
 from .windows import WindowMask
 
 # None means "every chunk": the caller did not ask about a date.
 Allowed = frozenset[int] | None
 
 
-class TenantView:
+class TenantView(ViewQuery):
     """Built once per tenant from the store; every version is kept, not just the current one."""
 
     def __init__(self, chunks: list[StoredChunk], *, settings: Settings) -> None:
@@ -167,25 +168,6 @@ class TenantView:
         stamp(timings, "fuse_ms", started)
         return candidates, {"sparse": dict(sparse_pool), "cosine": dict(dense_pool)}
 
-    @property
-    def idf(self) -> dict[str, float]:
-        """Corpus idf of this view; the trainer needs it to build the same features."""
-        return self._sparse.idf
-
-    def doc_of(self, idx: int) -> str:
-        """Document id of a candidate index, for labelling training pairs (M8)."""
-        return self._chunks[idx].doc_id
-
-    def diagnose(
-        self,
-        query: str,
-        passage: Passage,
-        *,
-        query_vec: np.ndarray | None = None,
-        timings: dict[str, float] | None = None,
-    ) -> dict[str, float]:
-        """Confidence components of one retrieved passage, formulas from ATL-TDD-001 s.7."""
-        return self.confidence.score(query, passage, query_vec=query_vec, timings=timings)
 
     def _dense_search(
         self,

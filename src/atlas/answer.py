@@ -13,7 +13,6 @@ revision carries is refused with that date (FR-30). M27 edits the retrieval quer
 
 from __future__ import annotations
 
-import os
 import time
 import uuid
 
@@ -21,10 +20,10 @@ from .breaker import CircuitBreaker, CircuitOpen
 from .config import SETTINGS, Settings
 from .expand import query_for_retrieval
 from .fsm import Flow, State
+from .generate import extract
 from .guard import scan
-from .interfaces import Answer, Citation, DependencyError, InputError, Passage
+from .interfaces import Answer, Citation, DependencyError, InputError
 from .retrieval import HybridIndex
-from .select import select
 from .support import novelty, refuses, unseen_terms
 from .text.tokenize import tokenize
 from .versions import effective_from, later_revision, parse_as_of
@@ -156,7 +155,7 @@ def answer_query(
     degraded = False
     try:
         text = _GENERATOR_BREAKER.call(
-            lambda: _extract(query, passage, max_sentences=settings.max_answer_sentences)
+            lambda: extract(query, passage, max_sentences=settings.max_answer_sentences)
         )
     except (CircuitOpen, DependencyError, TimeoutError):
         # NFR-16 degraded mode: generation failed or was skipped, so answer from the
@@ -194,18 +193,5 @@ def answer_query(
     )
 
 
-def _extract(query: str, passage: Passage, *, max_sentences: int) -> str:
-    """The generator; selection lives in `select.py` (FR-13, FR-18) and `_failing()` is the
-    fault injection the degraded path is measured with."""
-    if _failing():
-        raise DependencyError("simulated generator failure")
-    return select(query, passage, max_sentences=max_sentences)
-
-
 def _ms(seconds: float) -> float:
     return round(seconds, 3)
-
-
-def _failing() -> bool:
-    """Fault injection for the degraded-mode evidence (ATLAS_FAULT=generator)."""
-    return os.environ.get("ATLAS_FAULT", "") == "generator"
