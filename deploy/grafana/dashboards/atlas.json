@@ -1,0 +1,101 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [{ "title": "Runbook", "type": "external", "url": "https://github.com/Swayamjain1240/NEXVOID/blob/main/model%201/docs/13-handover-runbook.md" }],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Uptime",
+      "description": "atlas_uptime_seconds — one process, one number (L13: metrics are per process).",
+      "datasource": { "type": "prometheus", "uid": "atlas-prom" },
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "s", "decimals": 0 }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "atlas_uptime_seconds", "instant": true, "legendFormat": "uptime" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Cache hit rate",
+      "description": "atlas_cache_hit_rate — hits over hits plus misses in this process.",
+      "datasource": { "type": "prometheus", "uid": "atlas-prom" },
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "atlas_cache_hit_rate", "instant": true, "legendFormat": "hits" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Shed rate",
+      "description": "atlas_admission_reject_rate — the share of offers answered with 503 OVERLOADED.",
+      "datasource": { "type": "prometheus", "uid": "atlas-prom" },
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 0.05 }] } }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "atlas_admission_reject_rate", "instant": true, "legendFormat": "shed" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Requests served",
+      "description": "atlas_requests_total — every route, since this process started.",
+      "datasource": { "type": "prometheus", "uid": "atlas-prom" },
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "atlas_requests_total", "instant": true, "legendFormat": "requests" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Requests per second by route",
+      "description": "rate(atlas_route_requests_total[1m]) — which route the traffic actually lands on.",
+      "datasource": { "type": "prometheus", "uid": "atlas-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 12, "lineWidth": 2 } }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "sum by (route) (rate(atlas_route_requests_total[1m]))", "legendFormat": "{{route}}" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "p95 latency by route",
+      "description": "atlas_route_latency_p95_ms — the same percentile results/bench.md reports, from the process.",
+      "datasource": { "type": "prometheus", "uid": "atlas-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "fieldConfig": { "defaults": { "unit": "ms", "custom": { "fillOpacity": 8, "lineWidth": 2 }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 50 }] } }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "atlas_route_latency_p95_ms", "legendFormat": "{{route}}" }]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "In flight and waiting",
+      "description": "atlas_admission_inflight / atlas_admission_waiting — the queue the bound exists for.",
+      "datasource": { "type": "prometheus", "uid": "atlas-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 10, "lineWidth": 2 } }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "atlas_admission_inflight", "legendFormat": "in flight" },
+        { "refId": "B", "expr": "atlas_admission_waiting", "legendFormat": "waiting" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Reload check cost",
+      "description": "atlas_reload_p95_ms — the off-path corpus check, so an ingest is visible without a latency probe.",
+      "datasource": { "type": "prometheus", "uid": "atlas-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "fieldConfig": { "defaults": { "unit": "ms", "custom": { "fillOpacity": 8, "lineWidth": 2 } }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "atlas_reload_p95_ms", "legendFormat": "p95" }]
+    }
+  ],
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "tags": ["atlas", "operated"],
+  "templating": { "list": [] },
+  "time": { "from": "now-15m", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Atlas — service",
+  "uid": "atlas-service",
+  "version": 1
+}

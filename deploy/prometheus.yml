@@ -1,0 +1,12 @@
+# Scrape the shipped server's Prometheus text route (M48). The default metrics_path is
+# /metrics; it is written out so the contract is visible without reading Prometheus defaults.
+
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: atlas
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8000"]
