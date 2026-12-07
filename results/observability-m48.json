@@ -1,0 +1,228 @@
+{
+  "provenance": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "host": "LAPTOP-KV5TH14Q",
+    "cpu": "AMD64 Family 25 Model 124 Stepping 0, AuthenticAMD",
+    "cores": 12,
+    "ram_gb": 15.3,
+    "corpus": "corpus/campus (18 documents, frozen at M1)",
+    "commit": "237131d",
+    "regenerate_with": "python -m eval.run_eval"
+  },
+  "method": "Prove the observability surface is real, not a screenshot of a drawing.\n\nA dashboard screenshot proves nothing on its own; the question is whether the numbers on it\ncome from the process. So this boots the shipped server, sends a known mix of requests\n(repeated answerable, unanswerable, blocked, malformed), reads both metric surfaces back\n(`/v1/metrics` JSON and `/metrics` text), and checks that every series the committed Grafana\ndashboard queries appears in the export. With `--prometheus-url` it also records what the\nrunning stack itself saw (target health, series count), so a captured screenshot has its\nprovenance beside it instead of a caption that has to be believed.\n\nWrites `results/<stem>.json` and `results/<stem>.md`. A re-run takes a new stem\n(`--out observability-m49`) so a committed report is never overwritten.",
+  "traffic": [
+    {
+      "case": "answerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": true,
+      "trace_id": "090d246a48f64a7f"
+    },
+    {
+      "case": "answerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": true,
+      "trace_id": "93de78e5f69d48dc"
+    },
+    {
+      "case": "answerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": true,
+      "trace_id": "427d1c3cabc34843"
+    },
+    {
+      "case": "answerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": true,
+      "trace_id": "a209a77fea994568"
+    },
+    {
+      "case": "answerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": false,
+      "trace_id": "bcffb9a8010d4810"
+    },
+    {
+      "case": "answerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": false,
+      "trace_id": "66717b83295348ce"
+    },
+    {
+      "case": "unanswerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": false,
+      "trace_id": "f129219f62424f05"
+    },
+    {
+      "case": "unanswerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": true,
+      "trace_id": "1a297e3ca1a04396"
+    },
+    {
+      "case": "unanswerable",
+      "status": 200,
+      "mode": "hybrid",
+      "refused": true,
+      "trace_id": "93b8fe785f924ad2"
+    },
+    {
+      "case": "blocked",
+      "status": 200,
+      "mode": "blocked",
+      "refused": true,
+      "trace_id": "d97973e717b040e7"
+    },
+    {
+      "case": "malformed",
+      "status": 400,
+      "mode": "",
+      "refused": null,
+      "trace_id": ""
+    }
+  ],
+  "snapshot": {
+    "uptime_s": 0.6,
+    "requests": 11,
+    "errors": 1,
+    "window": 1000,
+    "routes": {
+      "GET /v1/ask": {
+        "count": 11,
+        "errors": 1,
+        "latency": {
+          "count": 11,
+          "mean_ms": 5.127,
+          "p50_ms": 0.92,
+          "p95_ms": 2.282,
+          "max_ms": 46.98
+        }
+      }
+    },
+    "admission": {
+      "limit": 32,
+      "queue_limit": 64,
+      "wait_ms": 25.0,
+      "inflight": 0,
+      "waiting": 0,
+      "admitted": 11,
+      "rejected": 0,
+      "reject_rate": 0.0
+    },
+    "cache": {
+      "capacity": 256,
+      "size": 7,
+      "hits": 3,
+      "misses": 8,
+      "hit_rate": 0.2727,
+      "evictions": 0
+    },
+    "reload": {
+      "count": 0,
+      "sampled": 0,
+      "total_ms": 0.0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "max_ms": null,
+      "outcomes": {},
+      "threads": 1,
+      "interval_ms": 1000.0,
+      "on_request_thread": false,
+      "errors": {}
+    }
+  },
+  "scrape": {
+    "lines": 89,
+    "samples": {
+      "atlas_uptime_seconds": "0.6",
+      "atlas_requests_total": "12",
+      "atlas_errors_total": "1",
+      "atlas_latency_window": "1000",
+      "atlas_route_requests_total{route=\"GET /v1/ask\"}": "11",
+      "atlas_route_requests_total{route=\"GET /v1/metrics\"}": "1",
+      "atlas_route_errors_total{route=\"GET /v1/ask\"}": "1",
+      "atlas_route_errors_total{route=\"GET /v1/metrics\"}": "0",
+      "atlas_route_latency_mean_ms{route=\"GET /v1/ask\"}": "5.127",
+      "atlas_route_latency_mean_ms{route=\"GET /v1/metrics\"}": "0.352",
+      "atlas_route_latency_p50_ms{route=\"GET /v1/ask\"}": "0.92",
+      "atlas_route_latency_p50_ms{route=\"GET /v1/metrics\"}": "0.352",
+      "atlas_route_latency_p95_ms{route=\"GET /v1/ask\"}": "2.282",
+      "atlas_route_latency_p95_ms{route=\"GET /v1/metrics\"}": "0.352",
+      "atlas_route_latency_max_ms{route=\"GET /v1/ask\"}": "46.98",
+      "atlas_route_latency_max_ms{route=\"GET /v1/metrics\"}": "0.352",
+      "atlas_admission_inflight": "0",
+      "atlas_admission_waiting": "0",
+      "atlas_admission_limit": "32",
+      "atlas_admission_admitted_total": "11",
+      "atlas_admission_rejected_total": "0",
+      "atlas_admission_reject_rate": "0",
+      "atlas_cache_entries": "7",
+      "atlas_cache_capacity": "256",
+      "atlas_cache_hits_total": "3",
+      "atlas_cache_misses_total": "8",
+      "atlas_cache_evictions_total": "0",
+      "atlas_cache_hit_rate": "0.2727",
+      "atlas_reload_checks_total": "0",
+      "atlas_reload_threads": "1",
+      "atlas_reload_interval_ms": "1000"
+    }
+  },
+  "dashboard": {
+    "path": "deploy/grafana/dashboards/atlas.json",
+    "panels": 8,
+    "queries": [
+      "atlas_uptime_seconds",
+      "atlas_cache_hit_rate",
+      "atlas_admission_reject_rate",
+      "atlas_requests_total",
+      "sum by (route) (rate(atlas_route_requests_total[1m]))",
+      "atlas_route_latency_p95_ms",
+      "atlas_admission_inflight",
+      "atlas_admission_waiting",
+      "rate(atlas_reload_checks_total[1m])",
+      "atlas_reload_threads"
+    ],
+    "series": [
+      "atlas_admission_inflight",
+      "atlas_admission_reject_rate",
+      "atlas_admission_waiting",
+      "atlas_cache_hit_rate",
+      "atlas_reload_checks_total",
+      "atlas_reload_threads",
+      "atlas_requests_total",
+      "atlas_route_latency_p95_ms",
+      "atlas_route_requests_total",
+      "atlas_uptime_seconds"
+    ],
+    "missing": []
+  },
+  "stack": {
+    "prometheus": {
+      "targets": [
+        {
+          "job": "atlas",
+          "url": "http://127.0.0.1:8000/metrics",
+          "health": "up",
+          "last_error": ""
+        }
+      ],
+      "atlas_series": 46
+    },
+    "grafana": {
+      "version": "11.2.0",
+      "database": "ok",
+      "dashboard_title": "Atlas \u2014 service",
+      "dashboard_panels": 8
+    },
+    "screenshot": "docs/grafana.png"
+  }
+}

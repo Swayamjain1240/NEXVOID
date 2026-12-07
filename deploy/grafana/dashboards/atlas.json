@@ -80,12 +80,15 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Reload check cost",
-      "description": "atlas_reload_p95_ms — the off-path corpus check, so an ingest is visible without a latency probe.",
+      "title": "Reload checks per second and checker threads",
+      "description": "rate(atlas_reload_checks_total[1m]) and atlas_reload_threads — the off-path corpus check (M29/M31), so an ingest in another process is visible without a latency probe. The check's cost is measured in results/soak-writer.md and is only sampled when a check does work, so it lives there rather than on a panel that would read 'no data' while idle.",
       "datasource": { "type": "prometheus", "uid": "atlas-prom" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
       "fieldConfig": { "defaults": { "unit": "ms", "custom": { "fillOpacity": 8, "lineWidth": 2 } }, "overrides": [] },
-      "targets": [{ "refId": "A", "expr": "atlas_reload_p95_ms", "legendFormat": "p95" }]
+      "targets": [
+        { "refId": "A", "expr": "rate(atlas_reload_checks_total[1m])", "legendFormat": "checks/s" },
+        { "refId": "B", "expr": "atlas_reload_threads", "legendFormat": "threads" }
+      ]
     }
   ],
   "refresh": "5s",

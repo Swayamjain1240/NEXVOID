@@ -1,0 +1,129 @@
+{
+  "repository": "Swayamjain1240/NEXVOID",
+  "run": {
+    "id": 47844817900,
+    "number": 79,
+    "title": "M47 \u00b7 NFR-16 \u00b7 the ledgers cite the safety run that still reproduces",
+    "event": "push",
+    "branch": "main",
+    "commit": "2c9e7349e493cc979cdc1b3dfc6f104abf9a3771",
+    "status": "completed",
+    "conclusion": "success",
+    "created_at": "2026-12-07T14:41:05Z",
+    "updated_at": "2026-12-07T14:41:39Z",
+    "html_url": "https://github.com/Swayamjain1240/NEXVOID/actions/runs/47844817900"
+  },
+  "jobs": [
+    {
+      "name": "gate",
+      "conclusion": "success",
+      "seconds": 30.0
+    }
+  ],
+  "steps": [
+    {
+      "job": "gate",
+      "number": 1,
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 1.0
+    },
+    {
+      "job": "gate",
+      "number": 2,
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 1.0
+    },
+    {
+      "job": "gate",
+      "number": 3,
+      "name": "Run actions/setup-python@v5",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 0.0
+    },
+    {
+      "job": "gate",
+      "number": 4,
+      "name": "install ruff",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 4.0
+    },
+    {
+      "job": "gate",
+      "number": 5,
+      "name": "lint (format and rules)",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 0.0
+    },
+    {
+      "job": "gate",
+      "number": 6,
+      "name": "unit and integration tests",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 20.0
+    },
+    {
+      "job": "gate",
+      "number": 7,
+      "name": "enforce 200-line ceiling under src/",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 0.0
+    },
+    {
+      "job": "gate",
+      "number": 8,
+      "name": "validate corpus",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 0.0
+    },
+    {
+      "job": "gate",
+      "number": 9,
+      "name": "eval gate (metrics vs committed baseline)",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 0.0
+    },
+    {
+      "job": "gate",
+      "number": 10,
+      "name": "safety suite (injection, tenancy, log hygiene, degraded mode)",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 1.0
+    },
+    {
+      "job": "gate",
+      "number": 19,
+      "name": "Post Run actions/setup-python@v5",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 0.0
+    },
+    {
+      "job": "gate",
+      "number": 20,
+      "name": "Post Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 1.0
+    },
+    {
+      "job": "gate",
+      "number": 21,
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success",
+      "seconds": 0.0
+    }
+  ]
+}

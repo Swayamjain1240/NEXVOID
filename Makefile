@@ -7,7 +7,7 @@ VENV_PY ?= $(PY)
 # on a Windows checkout the venv interpreter is .venv/Scripts/python.exe;
 # on Unix .venv/bin/python - set VENV_PY accordingly when using venv targets.
 
-.PHONY: corpus lint limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive soak-writes compact load-rows dashboard trace gate gate-demo check ci setup ingest serve handover tenancy backup restore rerank-large scale-m39 copy-rows copy-rows-paired
+.PHONY: corpus lint limits test eval embed ablation holdout support answer-selection fusion phrase api-contract determinism temporal perf safety bench soak soak-interactive soak-writes compact load-rows dashboard trace gate gate-demo obs ci-log check ci setup ingest serve handover tenancy backup restore rerank-large scale-m39 copy-rows copy-rows-paired
 
 corpus:
 	$(PY) scripts/check_corpus.py
@@ -143,6 +143,15 @@ gate:
 
 gate-demo:
 	$(PY) scripts/ci_gate_demo.py
+
+# M48: the observability surface - live counters, the scrape text, and whether every series
+# the committed Grafana dashboard queries is actually exported
+obs:
+	$(PY) scripts/obs_report.py --out observability-m48
+
+# M48: the CI log as committed evidence, read from the run itself rather than typed in
+ci-log:
+	$(PY) scripts/ci_log.py
 
 check: lint limits corpus test
 
