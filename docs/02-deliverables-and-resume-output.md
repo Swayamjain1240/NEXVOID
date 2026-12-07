@@ -285,7 +285,7 @@ own measurements stop being valid.
 | 0 | Golden set, metric definitions | `eval_report.md` skeleton | — (enables everything) |
 | 1 | Ingest + hybrid index | Baseline recall@10 | Bullet 1 (system) |
 | 2 | Fusion + reranking | `ablation.md` — exit criterion met: hybrid 0.9167 vs dense-only 0.7500 (+16.7 pts; best reranked 0.9583 = +20.8 pts) | **Bullet 2 (the headline number)** |
-| 3 | FSM + guardrails | `results/safety.md` — exit criterion met: 40/40 injection attacks blocked, 0 leaks over 12 cross-tenant probes | Bullet 4 |
+| 3 | FSM + guardrails | `results/safety-m47.md` — exit criterion met: 40/40 injection attacks blocked, 0 leaks over 12 cross-tenant probes, 3/3 degraded answers | Bullet 4 |
 | 4 | Cache + serving + bench | `results/bench.md`, `results/soak-m46.md` — exit criterion met: NFR-01 p95 **18.19 ms** at 10 users (burst) and **22.52 ms** over a 30-minute saturation soak on the shipped tree (1,657,870 requests, 921 rps, 0 shed, 0 failures), against the 50 ms target. NFR-02 (≤1200 ms at 20 users) is not measured: that needs the stage-2 generator | Bullet 3 |
 | 5 | Observability + CI | Grafana screenshot, CI gate log | Bullets 5, 6 |
 | 6 | Docs, demo, README | Architecture PDF, demo video | The narrative |
