@@ -61,7 +61,9 @@ def test_a_missing_report_is_named_not_silent(tmp_path) -> None:
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(None, "not reported"), (True, "yes"), (False, "no"), (0.9000, "0.9"), ([], "0"), (3, "3")],
+    [(None, "not reported"), (True, "yes"), (False, "no"), (0.9000, "0.900"),
+     (1.0, "1.000"), (0.0, "0.000"), (22.52, "22.52"), (2924.0, "2924.0"),
+     ([], "0"), (3, "3")],
 )
 def test_formatting_never_hides_an_absence(value, expected) -> None:
     assert dashboard_panels.fmt(value) == expected

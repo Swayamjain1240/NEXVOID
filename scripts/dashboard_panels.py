@@ -211,12 +211,18 @@ def dig(report: dict, path: str):
 
 
 def fmt(value) -> str:
+    """A rate keeps its zeros: 1.000 is an accuracy, "1" reads as a count of one.
+
+    Precision follows magnitude so a rate (0.000-1.000), a millisecond (1.469) and a
+    throughput (2924.0) all stay readable without per-field hints.
+    """
     if value is None:
         return "not reported"
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, float):
-        return f"{value:.3f}".rstrip("0").rstrip(".")
+        places = 3 if abs(value) < 10 else 2 if abs(value) < 1000 else 1
+        return f"{value:.{places}f}"
     if isinstance(value, list):
         return f"{len(value)}" if not value else f"{len(value)} entries"
     return str(value)

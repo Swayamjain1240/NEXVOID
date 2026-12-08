@@ -67,6 +67,10 @@ ATLAS_FAULT=generator python -m atlas.cli serve      # second terminal
 
 ## What is not in this demo
 
-- No video is committed: recording narration is a human step, and an un-narrated screen
-  capture adds less than the transcripts in `results/` already do.
+- No narrated video. `docs/demo.webm` is an un-narrated screen capture of behaviours 1, 2,
+  3 and 5 taken at the committed HEAD: the cited answer, the refusal, the injection returned
+  as `"mode": "blocked"` straight from `GET /v1/ask`, the same question against the
+  `ATLAS_FAULT=generator` server showing the `degraded — verbatim passage` tag, then the
+  dashboard scrolling. Behaviour 4 (tenant isolation) is a header on the JSON API, so it is not
+  in the capture; `results/safety.md` carries its 0/12 measurement instead.
 - No hosted deployment. The runbook (`docs/13`) states that limit instead of hiding it.

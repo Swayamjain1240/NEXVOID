@@ -1,6 +1,6 @@
 # Atlas — Architecture Document
 
-**Document ID:** ATL-ARCH-001 · **Version:** 1.0 · **Status:** design (pre-implementation)
+**Document ID:** ATL-ARCH-001 · **Version:** 1.11 · **Status:** current — written before the code, implemented at `v1.11.0` (M49). Where the shipped system departed from this design, the departure is recorded in [the completion plan](16-completion-plan.md) and [the limitations register](17-limitations.md), not silently absorbed here.
 **Related:** [System Design](04-system-design.md) · [Software Design](05-software-design.md) · [SRS](07-software-requirements.md)
 
 The System Design Document says *what the system is*. This document says *why it is shaped that

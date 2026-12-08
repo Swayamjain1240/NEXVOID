@@ -353,7 +353,8 @@ def main() -> int:
  section {{ background: #171c22; border: 1px solid #232b35; border-radius: 10px; padding: 16px; }}
  .src, .note {{ color: #8b95a5; font-size: 12.5px; margin: 4px 0 10px; }}
  .missing {{ color: #f0a35e; }}
- table {{ width: 100%; border-collapse: collapse; font-size: 13.5px; }}
+ table {{ width: 100%; border-collapse: collapse; font-size: 13.5px;
+          font-variant-numeric: tabular-nums; }}
  th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid #232b35; }}
  th {{ color: #9aa4b2; font-weight: 600; }}
  code {{ background: #0f1216; padding: 1px 5px; border-radius: 4px; }}
