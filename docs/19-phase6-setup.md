@@ -1,9 +1,10 @@
 # 19 — Phase 6 environment: what is installed, what is not
 
-Phase 6 (docs, demo, README) is **not started**. This file records the state the machine was in
-when phases 3–5 closed (checked at commit `19f2b39`, the commit that closed phase 5), so the
-phase begins from checked facts instead of assumptions, and the gaps are named before they
-become surprises mid-phase.
+Phase 6 (docs, demo, README) **closed at C4**, `79fd9a4`. The rest of this file records the state the
+machine was in when phases 3–5 closed, kept because every gap it names decided how an artefact
+was built. The check was made at commit `19f2b39`, the commit that closed phase 5, so the phase
+began from checked facts instead of assumptions and the gaps were named before they became
+surprises mid-phase.
 
 ## Verified on this machine
 
@@ -59,7 +60,9 @@ it is the commit that makes claims, and a claim is only writable once the artefa
 **Done so far:** C1 at `3526d64` (the handover, PASS, written beside the M20 record), C2
 (fifteen declared panels, `dashboard.html` regenerated at HEAD, `tests/test_dashboard.py`), and
 C3 at `81f7c35` (`docs/architecture.pdf` from `docs/08`, `docs/demo.webm` from `docs/15`,
-both documents relabelled). C4 remains.
+both documents relabelled), C4 at `79fd9a4` (README opens with four numbers and one command plus
+its no-`make` form, README-HR links the PDF and the recording, `docs/02` §10 ticked or admitted,
+`docs/16` §7 clause 5 re-checked, [`phase-6.md`](releases/phase-6.md) written). **Phase 6 is closed.**
 
 **What C4 has to sweep, beyond the counts already fixed.** README-HR still carries `tag v1.4`,
 `20 milestones`, `15 release tags`, `23 committed measurement reports`, `16 gaps`, `12 design
@@ -73,11 +76,13 @@ footnote or "8" with the temporal set named.
 API (ADR-0012 stands), `docker compose up --build` (no daemon here, L24), a multi-worker scrape,
 and any change to `src/` beyond the dashboard script.
 
-## Deliberately not done here
+## Deliberately not done here, and what happened instead
 
-- The clean-clone handover was **not** re-run: that is phase 6's first measurement, and
-  `results/handover.md` still records an earlier commit, so a handover quotation at HEAD does
-  not exist yet.
-- README, demo video and the architecture PDF are untouched.
-- `docs/02` §10 boxes 1–8 and 12–15 stay open; only the three that phase 5 closes (dashboard,
-  trace waterfall, gate failure) are ticked.
+- The clean-clone handover was **not** re-run at the start: `results/handover.md` still records an
+  earlier commit. It was re-run as C1 at HEAD, written beside that record rather than over it:
+  [`results/handover-m49.md`](../results/handover-m49.md), PASS.
+- README, demo video and the architecture PDF were untouched at the start. C3 built the PDF and the
+  recording, and C4 rewrote both READMEs against them.
+- `docs/02` §10 boxes 1–8 and 12–15 were open. C4 ticked eight of them and admitted four in the
+  boxes' own words: no `make` target has run here, the latency reports carry no interval, escalation
+  is not filmed, and the resume pack is a template.
