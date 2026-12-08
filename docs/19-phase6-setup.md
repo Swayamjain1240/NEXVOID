@@ -56,8 +56,10 @@ complete before a document points at it. C3 before C4 because the README has to 
 the recording, and the recording has to show the dashboard C2 just regenerated. C4 is last because
 it is the commit that makes claims, and a claim is only writable once the artefact exists.
 
-**Done so far:** C1 at `3526d64` (the handover, PASS, written beside the M20 record) and C2 (fifteen
-declared panels, `dashboard.html` regenerated at HEAD, `tests/test_dashboard.py`). C3 and C4 remain.
+**Done so far:** C1 at `3526d64` (the handover, PASS, written beside the M20 record), C2
+(fifteen declared panels, `dashboard.html` regenerated at HEAD, `tests/test_dashboard.py`), and
+C3 at `81f7c35` (`docs/architecture.pdf` from `docs/08`, `docs/demo.webm` from `docs/15`,
+both documents relabelled). C4 remains.
 
 **What C4 has to sweep, beyond the counts already fixed.** README-HR still carries `tag v1.4`,
 `20 milestones`, `15 release tags`, `23 committed measurement reports`, `16 gaps`, `12 design
