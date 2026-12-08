@@ -373,17 +373,16 @@ Install the project and its one runtime dependency:
 pip install -e .
 ```
 
-Then the four steps, either through `make`:
+Then the four steps through `make` (which builds the venv itself):
 
 ```bash
 make setup && make ingest && make eval && make serve
 ```
 
-or directly, which is what the machine that produced every number in `results/` does, because it
-has no `make` (`docs/19-phase6-setup.md`):
+or directly, in the venv above — which is what the machine that produced every number in
+`results/` does, because it has no `make` (`docs/19-phase6-setup.md`):
 
 ```bash
-python -m venv .venv
 ./.venv/Scripts/python.exe -m pip install -e .          # .venv/bin/python on Unix
 ./.venv/Scripts/python.exe -m atlas.cli --db data/atlas.db ingest corpus/campus
 ./.venv/Scripts/python.exe -m eval.run_eval
