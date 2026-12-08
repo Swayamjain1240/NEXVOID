@@ -55,14 +55,14 @@ it does**, and — more unusually — **recording what it fails to do**.
 - **Architecture:** parse → structure-aware chunking → dual index (BM25 keyword + dense vector) →
   reciprocal-rank fusion → confidence gate → extractive answer with passage citations. Tenant data is
   partitioned in SQLite.
-- **Quality engineering:** 149 automated tests; a module-size ceiling of 200 lines enforced by script;
+- **Quality engineering:** 261 automated tests; a module-size ceiling of 200 lines enforced by script;
   architecture layer rules verified against the real import graph; a requirement-traceability test
   that fails if any of the 48 requirement IDs lacks a test, report or recorded exemption;
   a CI pipeline (lint → size ceiling → tests → corpus gate → evaluation gate).
 - **Operations:** structured logs with redaction (0 raw personal values in 133 audited lines), a
   circuit breaker with degraded-mode answers (3/3 verified), per-route metrics with a 1,000-request
   latency window, a request-level timing waterfall, and a generated dashboard built from the reports.
-- **Documentation:** 12 architecture decision records, each naming the alternative it rejected and the
+- **Documentation:** 13 architecture decision records, each naming the alternative it rejected and the
   measurement behind the choice; 17 design documents; a handover runbook; a release note per tag.
 
 ## Notable engineering decisions I would happily defend in an interview
@@ -96,7 +96,7 @@ unchanged. All sixteen items are itemised with evidence in
 ```bash
 git clone https://github.com/Swayamjain1240/Model-1 && cd Model-1
 python -m venv .venv && ./.venv/Scripts/activate      # Windows; use .venv/bin/activate elsewhere
-pip install -e . && make test                          # 149 tests
+pip install -e . && make test                          # 261 tests
 python -m atlas.cli serve                              # then open http://127.0.0.1:8070/
 ```
 
@@ -109,12 +109,12 @@ To reproduce a measurement rather than run the tests: `make eval`, then open
 |---|---|
 | the honest summary of what works | [`README.md`](README.md) |
 | the honest list of what does not | [`docs/17-limitations.md`](docs/17-limitations.md) |
-| the decision-making, not just the code | [`docs/adr/`](docs/adr/) — 12 records with rejected alternatives |
+| the decision-making, not just the code | [`docs/adr/`](docs/adr/) — 13 records with rejected alternatives |
 | the evidence behind any number | [`results/`](results/) — 23 reports with provenance headers |
 | the whole system on one page | `dashboard.html` |
 | a five-minute walkthrough | [`docs/15-demo-script.md`](docs/15-demo-script.md) |
 
 ---
 
-*Project: NEXVOID · tag `v1.4` · Python · 149 tests · 23 committed measurement reports · 12 decision
+*Project: NEXVOID · tag `v1.4` · Python · 261 tests · 23 committed measurement reports · 13 decision
 records.*

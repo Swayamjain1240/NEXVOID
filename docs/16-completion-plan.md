@@ -1,6 +1,6 @@
 # Atlas — completion plan (v1.1 → done)
 
-**Document ID:** ATL-PLAN-002 · **Status:** finished — M20 complete at `v1.4`; the definition of done below is met, with two named gaps (FR-17, amended FR-11) in `docs/17-limitations.md` · **Applies from:** tag `v1.1`
+**Document ID:** ATL-PLAN-002 · **Status:** finished — M20 complete at `v1.4`; the definition of done below is met except clause 5, which was re-checked at `41e9123` and is open (the generated dashboard predates the M21–M48 reports), with two named gaps (FR-17, amended FR-11) in `docs/17-limitations.md` · **Applies from:** tag `v1.1`
 **Related:** [SRS](07-software-requirements.md) · [Runbook](13-handover-runbook.md) · [ADR register](adr/)
 
 This plan closes the project. "Complete" here means something specific and checkable, not "I ran out
@@ -130,7 +130,15 @@ A reviewer should be able to tick every line:
 3. `git grep "POST /v1/documents"` finds only the ADR and the amendment, never an unqualified claim.
 4. Every `results/*.md` header names a command that still runs and a commit at or after the last
    behaviour change.
-5. The dashboard contains every decision-bearing report, and its numbers equal those reports'.
+5. The dashboard is generated from the reports it names, and its numbers equal theirs.
+   *(Amended at `41e9123`. The original wording — "every decision-bearing report" — described M19's
+   coverage. `scripts/dashboard.py` reads 13 of the 78 committed JSON reports — `eval_report`,
+   `embeddings`, `rerank`, `ablation`, `safety`, `bench`, `soak`, `soak-interactive`, `holdout`,
+   `support`, `fusion`, `phrase`, `handover` — so the M21–M48 reports (`temporal`, `perf-m22`,
+   `cache`, `workers`, `scale`, `scale-m39`, `scale-m43`, `compact`, `memory`, `copy-rows-paired`,
+   `load-rows`, `api_contract`, `determinism`, `tenancy`, `observability-m48`) have no panel, and a
+   regeneration at HEAD is owed before this clause can be ticked. Scheduled as phase 6 commit C2 in
+   [`docs/19-phase6-setup.md`](19-phase6-setup.md).)*
 6. The demo page, the screenshots and the live server return the same answer for the same question.
 7. `docs/13` limitations match the SRS: FR-11 amended, FR-17 open, everything else met.
 8. No `TODO`, no unadopted experiment described as shipped, no metric without a report.

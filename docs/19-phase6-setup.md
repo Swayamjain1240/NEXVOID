@@ -36,6 +36,38 @@ become surprises mid-phase.
 ./.venv/Scripts/python.exe scripts/dashboard.py        # dashboard.html from results/*.json
 ```
 
+## Plan and order (decided at `41e9123`, nothing below has been run)
+
+Four commits, per the phase rule in ATL-PLAN-001 §11: **measure → build the artefact → build the
+other artefact → narrate and close.** None of them touches retrieval, the gate, the API or the
+schemas, so every committed number stays valid and each commit is green on its own.
+
+| # | Commit | Work | Exit check |
+|---|---|---|---|
+| **C1** | `M49 · FR-28 · the handover is re-proved on the tree being handed over` | `scripts/repro_clone.py` has no `--out` today and writes fixed paths; add the stem flag so a re-run cannot overwrite the committed report, then run it at HEAD | a new report beside `results/handover.md` reads **PASS**, recall@10 0.9167 and refusal 1.0000, and names `41e9123`-or-later as its HEAD |
+| **C2** | `M49 · NFR-14 · the dashboard reads the reports that carry a decision` | `scripts/dashboard.py` gains the M21–M48 panels, `dashboard.html` is regenerated at HEAD, and a new `tests/test_dashboard.py` fails when a declared panel's source JSON is absent | the test is red before the panels land and green after; every decision-bearing report has a panel, so `docs/16` §7 clause 5 can be ticked |
+| **C3** | `M49 · NFR-14 · the case for the system is one PDF and one recording` | architecture PDF from `docs/08` (`pandoc` → browser print, since no TeX engine is installed); demo recording per `docs/15` (WebM, 5-minute cap, no `ffmpeg`); `docs/08`'s `Version 1.0 · design (pre-implementation)` label corrected; `docs/15`'s "no video is committed" paragraph replaced with how the committed one was made | both files committed and open; the recording shows answer → refusal → blocked → tenant split → degraded → dashboard |
+| **C4** | `M49 · FR-27 · phase 6 closes on the two documents a reader opens first` | README gains a runnable one-command path plus its no-`make` fallback; README-HR rewritten against the artefacts; `docs/02` §10 boxes ticked or explicitly admitted; `docs/16` §7 clause 5 ticked; release note; CI run on the phase commit | pytest / ruff / limits / corpus / gate / safety green, and a CI run on the phase commit is green |
+
+**Why this order.** C1 comes first because the narrative quotes the handover, and quoting a number
+measured on 18 November would repeat the drift M20 existed to remove. C2 comes before the prose
+because README-HR links `dashboard.html` as "the whole system on one page", so the page has to be
+complete before a document points at it. C3 before C4 because the README has to link the PDF and
+the recording, and the recording has to show the dashboard C2 just regenerated. C4 is last because
+it is the commit that makes claims, and a claim is only writable once the artefact exists.
+
+**What C4 has to sweep, beyond the counts already fixed.** README-HR still carries `tag v1.4`,
+`20 milestones`, `15 release tags`, `23 committed measurement reports`, `16 gaps`, `12 design
+records` in its own sentence about records, `17 design documents`, `71 files / 2,628 lines`, and a
+performance row (`p95 9.89 ms over 15 minutes`) that names the older interactive soak rather than
+the current one. The engineering README's `Frozen evaluation question sets 7` also needs a decision:
+there are seven frozen sets plus `golden_set_temporal.jsonl`, so the row is either "7" with a
+footnote or "8" with the temporal set named.
+
+**Not in phase 6**, and not to be smuggled into C1–C4: FR-17 (needs an answerability model), a write
+API (ADR-0012 stands), `docker compose up --build` (no daemon here, L24), a multi-worker scrape,
+and any change to `src/` beyond the dashboard script.
+
 ## Deliberately not done here
 
 - The clean-clone handover was **not** re-run: that is phase 6's first measurement, and
