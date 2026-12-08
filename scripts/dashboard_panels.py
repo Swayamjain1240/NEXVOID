@@ -226,7 +226,8 @@ def fields_table(report: dict, fields: list[tuple[str, str]]) -> str:
     rows = "".join(
         f"<tr><td>{label}</td><td>{fmt(dig(report, path))}</td></tr>" for path, label in fields
     )
-    return f"<table><thead><tr><th>measurement</th><th>value</th></tr></thead><tbody>{rows}</tbody></table>"
+    head = "<thead><tr><th>measurement</th><th>value</th></tr></thead>"
+    return f"<table>{head}<tbody>{rows}</tbody></table>"
 
 
 def rows_table(report: dict, spec: dict) -> str:
