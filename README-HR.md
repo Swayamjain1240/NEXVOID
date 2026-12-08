@@ -3,7 +3,7 @@
 **For reviewers, recruiters and hiring managers.** The engineering README is [`README.md`](README.md);
 this page is the two-minute version, written for someone who will not read the code.
 
-**Status:** complete · 49 milestones · 196 commits · 22 release tags · Python, single node;
+**Status:** complete at M49 · 49 milestones · 199 commits at `470950b` · 22 release tags · Python, single node;
 a Dockerfile and a compose stack ship as code but were never built here (L24). (The Python package
 is still named `atlas`; NEXVOID is the project name.)
 
