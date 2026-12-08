@@ -3,8 +3,9 @@
 **For reviewers, recruiters and hiring managers.** The engineering README is [`README.md`](README.md);
 this page is the two-minute version, written for someone who will not read the code.
 
-**Status:** complete, tagged `v1.4` · 20 milestones · 87 commits · 15 release tags · Python, single
-node, no containers. (The Python package is still named `atlas`; NEXVOID is the project name.)
+**Status:** complete at `v1.11.0` · 49 milestones · 187 commits · 22 release tags · Python, single node;
+a Dockerfile and a compose stack ship as code but were never built here (L24). (The Python package
+is still named `atlas`; NEXVOID is the project name.)
 
 ---
 
@@ -21,7 +22,7 @@ policy questions, a confident wrong answer is worse than no answer.
 | | result |
 |---|---|
 | **Retrieval quality** — does it find the right document? | recall@10 **0.9583** (best config) on a hand-labelled 24-question set |
-| **Latency** — is it fast enough to use? | p95 **9.89 ms** over 15 minutes at 10 concurrent users, 0 failed requests |
+| **Latency** — is it fast enough to use? | p95 **18.19 ms** at 10 concurrent users (burst) and **22.52 ms** over 30 minutes, 0 failed requests |
 | **Safety** — can it be abused? | **40/40** prompt-injection attacks refused · **0** cross-organisation data leaks across 12 probes |
 | **Reproducibility** — do the numbers hold? | a clean clone reproduces them exactly (**PASS**); two identical runs produce **0 differences** |
 
@@ -33,7 +34,7 @@ None of them is an estimate.
 Most "RAG project" repositories show a chatbot working once. This one is built around **proving what
 it does**, and — more unusually — **recording what it fails to do**.
 
-1. **Every claim has a receipt.** 23 committed reports in `results/`, each stamped with the machine,
+1. **Every claim has a receipt.** 80 committed reports in `results/`, each stamped with the machine,
    corpus size, encoder and git commit that produced it, plus the command to regenerate it. If a
    number is not in a report, it is not claimed.
 2. **A real ablation, not a vibe.** Five configurations × two embedding models, one change per row,
@@ -44,26 +45,26 @@ it does**, and — more unusually — **recording what it fails to do**.
    published, not tuned away, and then partly recovered with a second, independent signal
    (0.1667 → 0.3333 and 0.5000 → 0.6667 without rejecting a single answerable question).
 4. **The line between "measured" and "believed" is drawn in public.** `docs/17-limitations.md` lists
-   16 gaps with their evidence, including the ones that make the product look worse.
+   24 gaps with their evidence, including the ones that make the product look worse.
 5. **The quality gate was demonstrated failing on purpose**, so CI is a control rather than a claim.
 
 ## Engineering summary
 
-- **Stack:** Python 3, standard-library HTTP server, SQLite, NumPy — 2,628 lines of source across 71
-  files, one runtime dependency, no framework, no Docker, no cloud services. It runs offline on a
-  laptop.
+- **Stack:** Python 3, standard-library HTTP server, SQLite, NumPy — 5,298 lines of source across 59
+  files, one runtime dependency, no framework, no container in the measured path, no cloud
+  services. It runs offline on a laptop.
 - **Architecture:** parse → structure-aware chunking → dual index (BM25 keyword + dense vector) →
   reciprocal-rank fusion → confidence gate → extractive answer with passage citations. Tenant data is
   partitioned in SQLite.
 - **Quality engineering:** 261 automated tests; a module-size ceiling of 200 lines enforced by script;
-  architecture layer rules verified against the real import graph; a requirement-traceability test
-  that fails if any of the 48 requirement IDs lacks a test, report or recorded exemption;
-  a CI pipeline (lint → size ceiling → tests → corpus gate → evaluation gate).
+  architecture layer rules verified against the real import graph;   a requirement-traceability test
+  that fails if any of the 50 requirement IDs lacks a test, report or recorded exemption;
+  a CI pipeline (lint → tests → size ceiling → corpus gate → evaluation gate → safety suite).
 - **Operations:** structured logs with redaction (0 raw personal values in 133 audited lines), a
   circuit breaker with degraded-mode answers (3/3 verified), per-route metrics with a 1,000-request
   latency window, a request-level timing waterfall, and a generated dashboard built from the reports.
 - **Documentation:** 13 architecture decision records, each naming the alternative it rejected and the
-  measurement behind the choice; 17 design documents; a handover runbook; a release note per tag.
+  measurement behind the choice; 19 design documents; a handover runbook; a release note per tag.
 
 ## Notable engineering decisions I would happily defend in an interview
 
@@ -85,11 +86,12 @@ it does**, and — more unusually — **recording what it fails to do**.
 ## What it does not do
 
 Honestly, because this is the part most portfolios omit: no large language model (answers are
-extracted, not generated), no document upload API (ingestion is a command-line operation), no roles
-beyond a single shared token, no rate limiting, no TLS, no multi-node deployment, and no backup
-story. The test corpus is 18 documents, so the absolute scores will not transfer to a real corpus
-unchanged. All sixteen items are itemised with evidence in
-[`docs/17-limitations.md`](docs/17-limitations.md).
+extracted, not generated), no document upload API (ingestion is a command-line operation), no
+per-user identity beyond a shared token or a token-to-tenant map, no per-tenant quota or rate limit
+(the admission bound is global and first-come), no TLS, no multi-node deployment, and no scheduled
+backup — the copy and the restore are commands you run. The test corpus is 18 documents, so the
+absolute scores will not transfer to a real corpus unchanged. All 24 items are itemised with
+evidence in [`docs/17-limitations.md`](docs/17-limitations.md).
 
 ## Verify it in two minutes
 
@@ -110,11 +112,11 @@ To reproduce a measurement rather than run the tests: `make eval`, then open
 | the honest summary of what works | [`README.md`](README.md) |
 | the honest list of what does not | [`docs/17-limitations.md`](docs/17-limitations.md) |
 | the decision-making, not just the code | [`docs/adr/`](docs/adr/) — 13 records with rejected alternatives |
-| the evidence behind any number | [`results/`](results/) — 23 reports with provenance headers |
+| the evidence behind any number | [`results/`](results/) — 80 reports with provenance headers |
 | the whole system on one page | `dashboard.html` |
 | a five-minute walkthrough | [`docs/15-demo-script.md`](docs/15-demo-script.md) |
 
 ---
 
-*Project: NEXVOID · tag `v1.4` · Python · 261 tests · 23 committed measurement reports · 13 decision
-records.*
+*Project: NEXVOID · tag `v1.11.0` · Python · 261 tests · 80 committed measurement reports · 13
+decision records.*
