@@ -143,8 +143,8 @@ The ablation study evaluated retrieval configurations to isolate the reranking s
 |---|---:|
 | Burst workload | 10 concurrent users |
 | Burst p95 latency | 18.2 ms |
-| Sustained workload | 15 minutes |
-| Sustained p95 latency | 9.89 ms |
+| Sustained workload | 30 minutes |
+| Sustained p95 latency | 22.52 ms |
 | Failed requests | 0 |
 
 These measurements describe the tested single-node workloads, not a guarantee of performance under arbitrary production traffic.
@@ -169,7 +169,7 @@ These are observed results from the tested security cases, not proof of universa
 | Automated tests | 261 |
 | Architecture rules enforced | 18 |
 | Architecture decision records | 13 |
-| Frozen evaluation question sets | 7 |
+| Frozen evaluation question sets | 8 (v1–v7 + temporal) |
 | Determinism probe | 0 differences |
 | Dated temporal questions | 12 |
 
