@@ -1,6 +1,8 @@
 """M6 handover proof (FR-28): clean clone -> same commands -> same committed numbers.
 
-Run:  python scripts/repro_clone.py      (writes results/handover.{md,json})
+Run:  python scripts/repro_clone.py      [--out STEM]   (writes results/STEM.{md,json};
+      the default STEM is `handover`, so a re-run passes a new one and leaves the
+      committed report untouched)
 
 The proof is not "trust me": the script materialises a fresh clone of HEAD with
 `git archive` (tracked files only - no working-tree state, no gitignored DB),
@@ -12,6 +14,7 @@ command, exit status and duration is captured in the receipt.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -97,7 +100,12 @@ def smoke_serve(venv_python: str, clone: Path) -> None:
             process.kill()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", default="handover", metavar="STEM",
+                        help="report stem under results/ (default: handover)")
+    stem = parser.parse_args(argv).out
+    print(f"[handover] writing results/{stem}.{{md,json}}")
     baseline = json.loads((ROOT / "results" / "baseline.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="atlas-handover-cl-") as clone_root, \
             tempfile.TemporaryDirectory(prefix="atlas-handover-env-") as venv_root:
@@ -123,7 +131,7 @@ def main() -> int:
         fresh = _compare(clone, baseline)
         verdict = ("PASS" if fresh["recall_at_10"] == fresh["expected_recall"]
                    and fresh["refusal_accuracy"] == fresh["expected_refusal"] else "FAIL")
-        _write_receipt(fresh, verdict)
+        _write_receipt(fresh, verdict, stem)
         print(f"handover proof: {verdict}")
         return 0 if verdict == "PASS" else 1
 
@@ -142,7 +150,7 @@ def _compare(clone: Path, baseline: dict) -> dict:
     }
 
 
-def _write_receipt(fresh: dict, verdict: str) -> None:
+def _write_receipt(fresh: dict, verdict: str, stem: str) -> None:
     results = ROOT / "results"
     results.mkdir(exist_ok=True)
     provenance = subprocess.run(
@@ -154,7 +162,7 @@ def _write_receipt(fresh: dict, verdict: str) -> None:
         "steps": RECEIPTS,
         "fresh_eval": fresh,
     }
-    (results / "handover.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (results / f"{stem}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     lines = [
         "# Handover proof (M6, FR-28): clean clone -> same commands -> same numbers",
         "",
@@ -177,7 +185,7 @@ def _write_receipt(fresh: dict, verdict: str) -> None:
         "`git archive HEAD` clone (tracked files only — no working-tree drift, no old DB)",
         "with a brand-new virtualenv. Single node, no containers.",
     ]
-    (results / "handover.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (results / f"{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
