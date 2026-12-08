@@ -56,7 +56,7 @@ it does**, and — more unusually — **recording what it fails to do**.
 - **Architecture:** parse → structure-aware chunking → dual index (BM25 keyword + dense vector) →
   reciprocal-rank fusion → confidence gate → extractive answer with passage citations. Tenant data is
   partitioned in SQLite.
-- **Quality engineering:** 271 automated tests; a module-size ceiling of 200 lines enforced by script;
+- **Quality engineering:** 276 automated tests; a module-size ceiling of 200 lines enforced by script;
   architecture layer rules verified against the real import graph;   a requirement-traceability test
   that fails if any of the 50 requirement IDs lacks a test, report or recorded exemption;
   a CI pipeline (lint → tests → size ceiling → corpus gate → evaluation gate → safety suite).
@@ -98,7 +98,7 @@ evidence in [`docs/17-limitations.md`](docs/17-limitations.md).
 ```bash
 git clone https://github.com/Swayamjain1240/Model-1 && cd Model-1
 python -m venv .venv && ./.venv/Scripts/activate      # Windows; use .venv/bin/activate elsewhere
-pip install -e . && make test                          # 271 tests
+pip install -e . && make test                          # 276 tests
 python -m atlas.cli serve                              # then open http://127.0.0.1:8070/
 ```
 
@@ -115,12 +115,12 @@ To reproduce a measurement rather than run the tests: `make eval`, then open
 | the honest summary of what works | [`README.md`](README.md) |
 | the honest list of what does not | [`docs/17-limitations.md`](docs/17-limitations.md) |
 | the decision-making, not just the code | [`docs/adr/`](docs/adr/) — 13 records with rejected alternatives |
-| the evidence behind any number | [`results/`](results/) — 80 reports with provenance headers |
+| the evidence behind any number | [`results/`](results/) — 81 reports with provenance headers |
 | the architecture as one document | [`docs/architecture.pdf`](docs/architecture.pdf) — 5 pages, generated from `docs/08` |
 | the whole system on one page | [`dashboard.html`](dashboard.html) — 26 panels, generated from `results/*.json` |
 | a five-minute walkthrough | [`docs/15-demo-script.md`](docs/15-demo-script.md), recorded as [`docs/demo.webm`](docs/demo.webm) |
 
 ---
 
-*Project: NEXVOID · M49 · Python · 271 tests · 81 committed measurement reports · 13 decision
+*Project: NEXVOID · M49 · Python · 276 tests · 81 committed measurement reports · 13 decision
 records.*

@@ -48,6 +48,6 @@ the PDF viewer renders blank to the screenshot path used here.
 
 ## Checks at this commit
 
-`ruff check .` clean · `pytest -q` 271 passed · `scripts/check_limits.py` and
+`ruff check .` clean · `pytest -q` 276 passed · `scripts/check_limits.py` and
 `scripts/check_corpus.py` clean · the eval gate and `eval.safety` pass · `dashboard.html`
 regenerated at this tree · CI runs the same six steps on the push that carries this note.

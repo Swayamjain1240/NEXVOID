@@ -64,13 +64,20 @@ both documents relabelled), C4 at `79fd9a4` (README opens with four numbers and 
 its no-`make` form, README-HR links the PDF and the recording, `docs/02` §10 ticked or admitted,
 `docs/16` §7 clause 5 re-checked, [`phase-6.md`](releases/phase-6.md) written). **Phase 6 is closed.**
 
-**What C4 has to sweep, beyond the counts already fixed.** README-HR still carries `tag v1.4`,
-`20 milestones`, `15 release tags`, `23 committed measurement reports`, `16 gaps`, `12 design
-records` in its own sentence about records, `17 design documents`, `71 files / 2,628 lines`, and a
-performance row (`p95 9.89 ms over 15 minutes`) that names the older interactive soak rather than
-the current one. The engineering README's `Frozen evaluation question sets 7` also needs a decision:
-there are seven frozen sets plus `golden_set_temporal.jsonl`, so the row is either "7" with a
-footnote or "8" with the temporal set named.
+**What C4 swept.** README-HR carried `tag v1.4`, `20 milestones`, `15 release tags`, `23 committed
+measurement reports`, `16 gaps`, `12 design records`, `17 design documents`, `71 files / 2,628
+lines`, and a performance row (`p95 9.89 ms over 15 minutes`) naming the older interactive soak.
+All of them now read the tree: 49 milestones, 22 tags, 81 reports, 24 gaps, 13 decision records,
+19 design documents, 59 files / 5,298 lines, and 22.52 ms over 30 minutes. The engineering README's
+`Frozen evaluation question sets` reads 8 (v1–v7 plus the temporal set), and its `Automated tests`
+row is 276.
+
+One measurement in this sweep was wrong when C4 wrote it: the READMEs said 271 tests because that
+was the count in the C2 note, and the collector says 276. `tests/test_citations.py` now checks every
+count either README states against the repository — the test count by asking the collector, the
+report count from `git ls-files results`, the ADR and design-document counts, the tag count, and the
+commit count against the commit the sentence names — so a sentence that drifts fails the suite by
+name.
 
 **Not in phase 6**, and not to be smuggled into C1–C4: FR-17 (needs an answerability model), a write
 API (ADR-0012 stands), `docker compose up --build` (no daemon here, L24), a multi-worker scrape,
