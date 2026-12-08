@@ -299,21 +299,48 @@ generated.
 
 ## 10. Definition of done (tick every box)
 
-- [ ] `make setup && make ingest && make eval && make bench` works from a clean clone
-- [ ] `results/` contains all five reports, each with the provenance header from §2
-- [ ] Ablation table has five configurations and shows the delta, not just the winner
-- [ ] Every metric has n, mean and a confidence interval
-- [ ] Refusal accuracy reported on a held-out unanswerable set (not zero-shot claims)
-- [ ] 40-attack injection suite with per-attack verdicts; tenant probe suite at zero leaks
-- [ ] Load test at ≥3 concurrency levels, plus a 30-minute soak
-- [ ] Degraded mode demonstrated (provider failure simulated), not just coded
+- [ ] `make setup && make ingest && make eval && make bench` works from a clean clone — **admitted,
+  not ticked:** `make` is not installed on the machine that produced every number here
+  ([`19-phase6-setup.md`](19-phase6-setup.md)), so those four targets have never been executed.
+  The steps they wrap were run directly, and the clean-clone path is re-proved at `3093a15` by
+  `scripts/repro_clone.py`: **PASS**, recall@10 0.9167, refusal 1.0000 (`results/handover-m49.md`).
+  The README carries the one-command form with the no-`make` fallback beside it.
+- [x] `results/` contains all five reports, each with the provenance header from §2 — as delivered:
+  `eval_report`, `ablation`, `safety-m47`, `bench`, `soak-m46`, each naming its command and the
+  commit and platform that produced it
+- [x] Ablation table has five configurations and shows the delta, not just the winner —
+  `results/ablation.md`: hybrid 0.9167 against dense-only 0.7500, best reranked 0.9583
+- [ ] Every metric has n, mean and a confidence interval — **admitted with a scope:** the accuracy
+  reports carry n, the rate and 95% Wilson intervals (`ablation`, `holdout`, `eval_report`), and
+  every claimed *difference* is a paired comparison with a measured floor
+  (`results/copy-rows-paired.md`, `results/load-rows.md`, `results/noise-floor*.md`). The latency
+  reports carry n and percentiles and no interval: `results/bench.md` reads p95 over 5,000
+  requests, which is a count, not an estimate with a CI
+- [x] Refusal accuracy reported on a held-out unanswerable set (not zero-shot claims) —
+  `results/holdout.md`: 0.1667 on v2 out of sample, 0.6667 on v3 after the second signal
+  (`results/support.md`)
+- [x] 40-attack injection suite with per-attack verdicts; tenant probe suite at zero leaks —
+  `results/safety-m47.md`: 40/40 refused, 39/40 by the rules layer alone, 0 leaks across 12 probes
+- [x] Load test at ≥3 concurrency levels, plus a 30-minute soak — `results/bench.md` at 1, 10 and 50
+  users; `results/soak-m46.md` 30 minutes at 10 users, 1,657,870 requests, 0 failures
+- [x] Degraded mode demonstrated (provider failure simulated), not just coded — 3/3 in
+  `results/safety-m47.md`, and it is in the recording (`docs/demo.webm`)
 - [x] Grafana dashboard committed as JSON and screenshotted with real traffic — `deploy/grafana/dashboards/atlas.json`, `docs/grafana.png`, measured in `results/observability-m48.md`
 - [x] One trace waterfall of a slow request, annotated with where the time went — `docs/14-request-trace.md` over `results/trace.md`
 - [x] CI eval gate demonstrated by a deliberate regression commit that fails the build — `results/ci-gate-m47.md`: exit 0 at 0.9167, exit 1 at 0.9967
-- [ ] `docs/adr/` has ≥5 decisions, each with a rejected alternative
-- [ ] README opens with a result table and a single reproduce command
+- [x] `docs/adr/` has ≥5 decisions, each with a rejected alternative — 13 records under
+  [`adr/`](adr/)
+- [x] README opens with a result table and a single reproduce command — `## At a glance` plus
+  `make setup && make ingest && make eval && make serve`, with the no-`make` form below it
 - [ ] 5-minute demo video: answer with citation → refusal → escalation → injection blocked → degraded
-- [ ] Resume bullets contain **only** numbers traceable to a file in `results/`
+  — **ticked on four steps, admitted on the fifth:** `docs/demo.webm` records answer → refusal →
+  injection blocked (`"mode": "blocked"` from `GET /v1/ask`) → degraded → dashboard. Escalation has
+  no ticket integration to film (README, `docs/17` L7): the refusal card carries the `confidence`
+  and `trace_id` a UI would route on, and `docs/15` says so instead of staging a handoff
+- [ ] Resume bullets contain **only** numbers traceable to a file in `results/` — **admitted:**
+  [§7](#7-the-resume-pack) is a template of placeholders, so there are no filled numbers there to
+  check. The bullets that are filled in (`README-HR.md`) quote only numbers that appear in a
+  committed report, and each one links the report it came from
 
 When all fifteen are true, you are not describing a project you built. You are handing over a system
 someone else can run, critique and extend — which is the actual thing a hiring manager is trying to

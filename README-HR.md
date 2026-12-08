@@ -3,7 +3,7 @@
 **For reviewers, recruiters and hiring managers.** The engineering README is [`README.md`](README.md);
 this page is the two-minute version, written for someone who will not read the code.
 
-**Status:** complete at `v1.11.0` · 49 milestones · 187 commits · 22 release tags · Python, single node;
+**Status:** complete · 49 milestones · 196 commits · 22 release tags · Python, single node;
 a Dockerfile and a compose stack ship as code but were never built here (L24). (The Python package
 is still named `atlas`; NEXVOID is the project name.)
 
@@ -34,7 +34,7 @@ None of them is an estimate.
 Most "RAG project" repositories show a chatbot working once. This one is built around **proving what
 it does**, and — more unusually — **recording what it fails to do**.
 
-1. **Every claim has a receipt.** 80 committed reports in `results/`, each stamped with the machine,
+1. **Every claim has a receipt.** 81 committed reports in `results/`, each stamped with the machine,
    corpus size, encoder and git commit that produced it, plus the command to regenerate it. If a
    number is not in a report, it is not claimed.
 2. **A real ablation, not a vibe.** Five configurations × two embedding models, one change per row,
@@ -56,7 +56,7 @@ it does**, and — more unusually — **recording what it fails to do**.
 - **Architecture:** parse → structure-aware chunking → dual index (BM25 keyword + dense vector) →
   reciprocal-rank fusion → confidence gate → extractive answer with passage citations. Tenant data is
   partitioned in SQLite.
-- **Quality engineering:** 261 automated tests; a module-size ceiling of 200 lines enforced by script;
+- **Quality engineering:** 271 automated tests; a module-size ceiling of 200 lines enforced by script;
   architecture layer rules verified against the real import graph;   a requirement-traceability test
   that fails if any of the 50 requirement IDs lacks a test, report or recorded exemption;
   a CI pipeline (lint → tests → size ceiling → corpus gate → evaluation gate → safety suite).
@@ -98,9 +98,12 @@ evidence in [`docs/17-limitations.md`](docs/17-limitations.md).
 ```bash
 git clone https://github.com/Swayamjain1240/Model-1 && cd Model-1
 python -m venv .venv && ./.venv/Scripts/activate      # Windows; use .venv/bin/activate elsewhere
-pip install -e . && make test                          # 261 tests
+pip install -e . && make test                          # 271 tests
 python -m atlas.cli serve                              # then open http://127.0.0.1:8070/
 ```
+
+No `make`? `make test` is `python -m pytest`, `make eval` is `python -m eval.run_eval`, and the
+README has the same four steps as plain commands.
 
 To reproduce a measurement rather than run the tests: `make eval`, then open
 `results/eval_report.md` — the header states the corpus, encoder, commit and command.
@@ -113,10 +116,11 @@ To reproduce a measurement rather than run the tests: `make eval`, then open
 | the honest list of what does not | [`docs/17-limitations.md`](docs/17-limitations.md) |
 | the decision-making, not just the code | [`docs/adr/`](docs/adr/) — 13 records with rejected alternatives |
 | the evidence behind any number | [`results/`](results/) — 80 reports with provenance headers |
-| the whole system on one page | `dashboard.html` |
-| a five-minute walkthrough | [`docs/15-demo-script.md`](docs/15-demo-script.md) |
+| the architecture as one document | [`docs/architecture.pdf`](docs/architecture.pdf) — 5 pages, generated from `docs/08` |
+| the whole system on one page | [`dashboard.html`](dashboard.html) — 26 panels, generated from `results/*.json` |
+| a five-minute walkthrough | [`docs/15-demo-script.md`](docs/15-demo-script.md), recorded as [`docs/demo.webm`](docs/demo.webm) |
 
 ---
 
-*Project: NEXVOID · tag `v1.11.0` · Python · 261 tests · 80 committed measurement reports · 13
-decision records.*
+*Project: NEXVOID · M49 · Python · 271 tests · 81 committed measurement reports · 13 decision
+records.*

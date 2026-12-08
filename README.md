@@ -11,6 +11,24 @@ A non-engineering summary for reviewers and hiring managers is in [`README-HR.md
 
 ---
 
+## At a glance
+
+| question | answer | the report |
+|---|---|---|
+| Does it find the right passage? | recall@10 **0.9167** hybrid, **0.9583** for the best configuration, 24 frozen questions | [`results/ablation.md`](results/ablation.md) |
+| Is it fast enough to use? | p95 **18.19 ms** at 10 users (burst), **22.52 ms** over a 30-minute soak, 0 failed requests | [`results/bench.md`](results/bench.md), [`results/soak-m46.md`](results/soak-m46.md) |
+| Can it be abused? | **40/40** prompt injections refused, **0** cross-tenant leaks across 12 probes | [`results/safety-m47.md`](results/safety-m47.md) |
+| Do the numbers hold on a fresh clone? | clean clone, same commands, same numbers: **PASS** | [`results/handover-m49.md`](results/handover-m49.md) |
+
+One command, from a clean clone:
+
+```bash
+make setup && make ingest && make eval && make serve   # then open http://127.0.0.1:8070/
+```
+
+No `make` on the machine? The targets are one-line wrappers; `Running the Project` below has the
+same four steps as plain `python` commands.
+
 ## Overview
 
 Traditional RAG implementations often focus on generating answers while overlooking retrieval quality, tenant isolation, refusal reliability, and operational performance.
@@ -166,7 +184,7 @@ These are observed results from the tested security cases, not proof of universa
 
 | Engineering check | Result |
 |---|---:|
-| Automated tests | 261 |
+| Automated tests | 271 |
 | Architecture rules enforced | 18 |
 | Architecture decision records | 13 |
 | Frozen evaluation question sets | 8 (v1–v7 + temporal) |
@@ -349,19 +367,46 @@ Windows PowerShell:
 .venv\Scripts\Activate.ps1
 ```
 
-Install the runtime dependency:
+Install the project and its one runtime dependency:
 
 ```bash
-pip install numpy
+pip install -e .
 ```
+
+Then the four steps, either through `make`:
+
+```bash
+make setup && make ingest && make eval && make serve
+```
+
+or directly, which is what the machine that produced every number in `results/` does, because it
+has no `make` (`docs/19-phase6-setup.md`):
+
+```bash
+python -m venv .venv
+./.venv/Scripts/python.exe -m pip install -e .          # .venv/bin/python on Unix
+./.venv/Scripts/python.exe -m atlas.cli --db data/atlas.db ingest corpus/campus
+./.venv/Scripts/python.exe -m eval.run_eval
+./.venv/Scripts/python.exe -m atlas.cli --db data/atlas.db serve
+```
+
+`make test` is `python -m pytest`, and `make ci` is the six steps in `.github/workflows/ci.yml`:
+
+```bash
+python -m ruff check . && python scripts/check_limits.py && python scripts/check_corpus.py \
+  && python -m pytest && python -m eval.run_eval --gate && python -m eval.safety
+```
+
+The served page answers with citations or refuses; `docs/15-demo-script.md` is the five-behaviour
+walk-through and [`docs/demo.webm`](docs/demo.webm) is the recording of it. The default hashed
+encoder false-accepts off-topic questions that the trained one refuses, so demo with
+`ATLAS_EMBEDDER=potion-base-8M` (`docs/13`, §0).
 
 Ask a question against the revision that was in force on a given date:
 
 ```bash
-python -m atlas.cli --db data/atlas.db ask "minimum attendance in each course" --as-of 2024-06-01
+./.venv/Scripts/python.exe -m atlas.cli --db data/atlas.db ask "minimum attendance in each course" --as-of 2024-06-01
 ```
-
-Follow the project's current configuration and startup instructions for launching the service and running its evaluation suite.
 
 ## Engineering Principles
 

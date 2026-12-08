@@ -140,7 +140,8 @@ A reviewer should be able to tick every line:
    regeneration at HEAD was owed before this clause could be ticked. **Closed in phase 6 C2:** the
    fifteen panels live in `scripts/dashboard_panels.py`, `dashboard.html` was regenerated from them,
    and `tests/test_dashboard.py` fails when a panel's source report is missing, so the page cannot
-   lose a panel silently again.)*
+   lose a panel silently again. Re-checked in C4 at `3093a15`: `pytest -q` green, `dashboard.html`
+   regenerated to 26 panels over 27 sections with none reading "not run".)*
 6. The demo page, the screenshots and the live server return the same answer for the same question.
 7. `docs/13` limitations match the SRS: FR-11 amended, FR-17 open, everything else met.
 8. No `TODO`, no unadopted experiment described as shipped, no metric without a report.
