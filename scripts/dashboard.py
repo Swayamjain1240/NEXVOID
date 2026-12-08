@@ -14,6 +14,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from dashboard_panels import SPECS
+from dashboard_panels import sections as report_panels
+
+# every report a panel renders; tests/test_dashboard.py asserts each one is in results/
+SOURCES = [
+    "eval_report.json", "ablation.json", "embeddings.json", "rerank.json", "safety.json",
+    "bench.json", "soak.json", "soak-interactive.json", "holdout.json", "support.json",
+    "fusion.json", "phrase.json", "handover.json",
+] + [spec["file"] for spec in SPECS]
+
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
 OUTPUT = ROOT / "dashboard.html"
@@ -326,6 +336,7 @@ def main() -> int:
         support_panel(),
         fusion_panel(),
         phrase_panel(),
+        *report_panels(RESULTS),
     ]
     html = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -356,7 +367,11 @@ def main() -> int:
 </body></html>
 """
     OUTPUT.write_text(html, encoding="utf-8")
-    print(f"written: {OUTPUT.relative_to(ROOT)}")
+    try:
+        shown = OUTPUT.relative_to(ROOT)
+    except ValueError:  # a caller may point OUTPUT outside the checkout (tests do)
+        shown = OUTPUT
+    print(f"written: {shown}")
     return 0
 
 
