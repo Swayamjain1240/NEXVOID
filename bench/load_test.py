@@ -97,7 +97,12 @@ def write_report(payload: dict) -> None:
     RESULTS.mkdir(exist_ok=True)
     (RESULTS / "loadtest.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     summary = payload["summary"]
-    verdict = "PASS" if summary["p95_ms"] <= _NFR01_TARGET_MS else "FAIL"
+    # QA: with the server down every request failed, p95 was None, and this line raised
+    # TypeError instead of writing a report that says FAIL. An unreachable server must produce
+    # a failed report, not a traceback.
+    p95 = summary["p95_ms"]
+    verdict = "PASS" if p95 is not None and p95 <= _NFR01_TARGET_MS else "FAIL"
+    show = lambda value: "no data" if value is None else f"{value:.2f}"  # noqa: E731
     lines = [
         f"# Load test — {payload['users']} concurrent users (M5, NFR-01)",
         "",
@@ -108,9 +113,9 @@ def write_report(payload: dict) -> None:
         "|---|---|",
         f"| successful requests | {summary['ok_requests']} |",
         f"| failures | {summary['failures']} |",
-        f"| p50 ms | {summary['p50_ms']:.2f} |",
-        f"| p95 ms | {summary['p95_ms']:.2f} |",
-        f"| p99 ms | {summary['p99_ms']:.2f} |",
+        f"| p50 ms | {show(summary['p50_ms'])} |",
+        f"| p95 ms | {show(summary['p95_ms'])} |",
+        f"| p99 ms | {show(summary['p99_ms'])} |",
         f"| effective RPS | {summary['rps']:.1f} |",
         "",
         f"NFR-01 target: p95 <= {_NFR01_TARGET_MS:.0f} ms at "

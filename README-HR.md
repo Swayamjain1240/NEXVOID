@@ -56,7 +56,7 @@ it does**, and — more unusually — **recording what it fails to do**.
 - **Architecture:** parse → structure-aware chunking → dual index (BM25 keyword + dense vector) →
   reciprocal-rank fusion → confidence gate → extractive answer with passage citations. Tenant data is
   partitioned in SQLite.
-- **Quality engineering:** 276 automated tests; a module-size ceiling of 200 lines enforced by script;
+- **Quality engineering:** 279 automated tests; a module-size ceiling of 200 lines enforced by script;
   architecture layer rules verified against the real import graph;   a requirement-traceability test
   that fails if any of the 50 requirement IDs lacks a test, report or recorded exemption;
   a CI pipeline (lint → tests → size ceiling → corpus gate → evaluation gate → safety suite).
@@ -64,7 +64,7 @@ it does**, and — more unusually — **recording what it fails to do**.
   circuit breaker with degraded-mode answers (3/3 verified), per-route metrics with a 1,000-request
   latency window, a request-level timing waterfall, and a generated dashboard built from the reports.
 - **Documentation:** 13 architecture decision records, each naming the alternative it rejected and the
-  measurement behind the choice; 19 design documents; a handover runbook; a release note per tag.
+  measurement behind the choice; 20 design documents; a handover runbook; a release note per tag.
 
 ## Notable engineering decisions I would happily defend in an interview
 
@@ -98,7 +98,7 @@ evidence in [`docs/17-limitations.md`](docs/17-limitations.md).
 ```bash
 git clone https://github.com/Swayamjain1240/Model-1 && cd Model-1
 python -m venv .venv && ./.venv/Scripts/activate      # Windows; use .venv/bin/activate elsewhere
-pip install -e . && make test                          # 276 tests
+pip install -e . && make test                          # 279 tests
 python -m atlas.cli serve                              # then open http://127.0.0.1:8070/
 ```
 
@@ -122,5 +122,5 @@ To reproduce a measurement rather than run the tests: `make eval`, then open
 
 ---
 
-*Project: NEXVOID · M49 · Python · 276 tests · 81 committed measurement reports · 13 decision
+*Project: NEXVOID · M49 · Python · 279 tests · 81 committed measurement reports · 13 decision
 records.*

@@ -184,7 +184,7 @@ These are observed results from the tested security cases, not proof of universa
 
 | Engineering check | Result |
 |---|---:|
-| Automated tests | 276 |
+| Automated tests | 279 |
 | Architecture rules enforced | 18 |
 | Architecture decision records | 13 |
 | Frozen evaluation question sets | 8 (v1–v7 + temporal) |

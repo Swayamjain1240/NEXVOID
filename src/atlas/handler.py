@@ -53,7 +53,10 @@ def make_handler(state) -> type:
         def do_PUT(self) -> None:
             self._dispatch("other method", self._not_allowed)
 
-        do_DELETE = do_PATCH = do_PUT  # one answer for every method the API does not offer
+        # One answer for every method the API does not offer. HEAD was missing here until QA
+        # called it and got BaseHTTPRequestHandler's bare 501 with an empty body, which is not
+        # the 405 envelope `server.py` publishes (FR-23).
+        do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = do_TRACE = do_PUT
 
         def _dispatch(self, route: str, handler, *, shed: bool = False) -> None:
             """Time one request, catch what escapes, and record it exactly once.

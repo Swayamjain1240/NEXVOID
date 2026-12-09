@@ -64,13 +64,16 @@ def pad_answers(ms: float):
     refused request still costs what a refusal costs. Returns the original so the caller can
     put it back; nothing outside this process is affected.
     """
-    original = handler_module.answer_query
+    # M25 moved the served call behind the cache, so the padding wraps `answer_with_cache`:
+    # patching the retired `answer_query` name raised AttributeError and the harness could not
+    # run at HEAD until QA re-ran it.
+    original = handler_module.answer_with_cache
 
     def padded(*args, **kwargs):
         time.sleep(ms / 1000.0)
         return original(*args, **kwargs)
 
-    handler_module.answer_query = padded
+    handler_module.answer_with_cache = padded
     return original
 
 
@@ -184,7 +187,7 @@ def main() -> int:
         server.shutdown()
         server.server_close()
         state.store.close()
-        handler_module.answer_query = restore
+        handler_module.answer_with_cache = restore
 
     row["users"] = USERS
     payload = {

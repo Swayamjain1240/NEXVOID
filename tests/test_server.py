@@ -116,6 +116,23 @@ def test_tenant_isolation_no_cross_tenant_leak(api):
     assert payload["citations"] == []
 
 
+def test_methods_the_api_does_not_offer_are_405_not_501(api_open):
+    """FR-23 says an unsupported method gets the error envelope, never a bare 501.
+
+    QA found HEAD falling through to BaseHTTPRequestHandler's default: 501 with an empty
+    body. OPTIONS and TRACE take the same path, so all four are checked here.
+    """
+    for method in ("HEAD", "OPTIONS", "PATCH", "TRACE"):
+        request = urllib.request.Request(f"{api_open}/v1/ask", method=method)
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=5)
+        assert caught.value.code == 405, method
+    request = urllib.request.Request(f"{api_open}/v1/ask", method="OPTIONS")
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        urllib.request.urlopen(request, timeout=5)
+    assert json.loads(caught.value.read())["error"]["code"]
+
+
 def test_demo_page_is_served_unauthenticated(api):
     """The page is public and carries the two hooks the UI contract depends on."""
     with urllib.request.urlopen(f"{api}/", timeout=5) as response:
