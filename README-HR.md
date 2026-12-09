@@ -34,7 +34,7 @@ None of them is an estimate.
 Most "RAG project" repositories show a chatbot working once. This one is built around **proving what
 it does**, and — more unusually — **recording what it fails to do**.
 
-1. **Every claim has a receipt.** 82 committed reports in `results/`, each stamped with the machine,
+1. **Every claim has a receipt.** 83 committed reports in `results/`, each stamped with the machine,
    corpus size, encoder and git commit that produced it, plus the command to regenerate it. If a
    number is not in a report, it is not claimed.
 2. **A real ablation, not a vibe.** Five configurations × two embedding models, one change per row,
@@ -115,12 +115,12 @@ To reproduce a measurement rather than run the tests: `make eval`, then open
 | the honest summary of what works | [`README.md`](README.md) |
 | the honest list of what does not | [`docs/17-limitations.md`](docs/17-limitations.md) |
 | the decision-making, not just the code | [`docs/adr/`](docs/adr/) — 13 records with rejected alternatives |
-| the evidence behind any number | [`results/`](results/) — 82 reports with provenance headers |
+| the evidence behind any number | [`results/`](results/) — 83 reports with provenance headers |
 | the architecture as one document | [`docs/architecture.pdf`](docs/architecture.pdf) — 5 pages, generated from `docs/08` |
 | the whole system on one page | [`dashboard.html`](dashboard.html) — 26 panels, generated from `results/*.json` |
 | a five-minute walkthrough | [`docs/15-demo-script.md`](docs/15-demo-script.md), recorded as [`docs/demo.webm`](docs/demo.webm) |
 
 ---
 
-*Project: NEXVOID · M49 · Python · 279 tests · 82 committed measurement reports · 13 decision
+*Project: NEXVOID · M49 · Python · 279 tests · 83 committed measurement reports · 13 decision
 records.*

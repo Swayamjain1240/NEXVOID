@@ -61,9 +61,15 @@ it describes — which is what this pass exists to prevent.
 
 ## 5. Not checked here
 
-- The **30-minute soak** was not re-run: it is long, and the committed reading
-  (`results/soak-m46.md`) stands at its own commit. The 8-round short soak above is a new reading,
-  not a replacement.
+- The **30-minute soak** was re-run at HEAD as
+  [`results/soak-qa-default.md`](../results/soak-qa-default.md): 1,549,163 requests, 0 failures, 0 shed,
+  p50 9.67 ms, p95 **24.02 ms**, p99 34.43 ms, 861 rps, RSS 38.0 -> 25.5 MB (max 42.8). The
+  committed [`results/soak-m46.md`](../results/soak-m46.md) reads p95 22.52 ms at 921 rps, so the
+  two agree within 1.50 ms (6.7%) on a different day and a different host load (L13). The first
+  attempt at this run set `ATLAS_EMBEDDER=potion-base-8M` and read p95 43.38 ms at 505 rps; that
+  encoder is not the one behind the committed reading, so the run was discarded and not committed.
+  The soak report's provenance block does not record which encoder served the run, so a reader
+  cannot tell the two apart from the receipt alone: recorded here, not changed.
 - The **clean-clone handover** was re-run at HEAD as [`results/qa-handover.md`](../results/qa-handover.md):
   **PASS**, recall@10 **0.9167** (expected 0.9167) and refusal accuracy **1.0000** (expected 1.0000)
   from a `git archive HEAD` clone with a brand-new virtualenv, so the gap this pass found is closed.
