@@ -61,9 +61,12 @@ it describes — which is what this pass exists to prevent.
 
 ## 5. Not checked here
 
-- The **30-minute soak** and the **clean-clone handover** were not re-run: both are long, and the
-  committed readings (`results/soak-m46.md`, `results/handover-m49.md`) stand at their own commits.
-  The 8-round short soak above is a new reading, not a replacement.
+- The **30-minute soak** was not re-run: it is long, and the committed reading
+  (`results/soak-m46.md`) stands at its own commit. The 8-round short soak above is a new reading,
+  not a replacement.
+- The **clean-clone handover** was re-run at HEAD as [`results/qa-handover.md`](../results/qa-handover.md):
+  **PASS**, recall@10 **0.9167** (expected 0.9167) and refusal accuracy **1.0000** (expected 1.0000)
+  from a `git archive HEAD` clone with a brand-new virtualenv, so the gap this pass found is closed.
 - **Line coverage** was not measured: no coverage tool is installed in this environment.
 - **Docker** was not built: there is no Docker daemon on this machine (L24, unchanged).
 - The **dashboard and demo page** were fetched and checked for their hooks, and the page rendered
