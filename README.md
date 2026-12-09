@@ -11,6 +11,17 @@ A non-engineering summary for reviewers and hiring managers is in [`README-HR.md
 
 ---
 
+## Status
+
+**Complete.** All six phases are built, and every requirement in the ledger has a test and a
+receipt. The last QA pass re-ran the unit suite, the live API contract, auth, degraded mode, the
+negative probes, a 30-minute soak, the load curve and the clean-clone handover, and closed three
+defects it found (`docs/20-qa-findings.md`). Not measured here, and stated as such: line coverage,
+a Docker build, and a visual pass on the dashboard and demo page. The open limitations are listed
+in `docs/17-limitations.md` with the path each one would take to close.
+
+---
+
 ## At a glance
 
 | question | answer | the report |
