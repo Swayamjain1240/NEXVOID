@@ -10,7 +10,7 @@ committed report were restored from git afterwards, so the committed evidence in
 
 | layer | command | result |
 |---|---|---|
-| unit + integration | `pytest` | **279 passed** in ~32 s |
+| unit + integration | `pytest` | **279 passed** in ~75 s |
 | HTTP contract, live server | `python -m eval.api_contract` | **PASS**, 15/15 probes (happy and failure paths) |
 | token-to-tenant isolation | `python -m eval.tenancy` | **PASS**, 403 on the other tenant, 200 on the named one |
 | noisy input | `python -m eval.robustness` | ran; misspellings still cost recall, as L-series says |
